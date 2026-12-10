@@ -13,3 +13,5 @@ rules_cache.jsonl
 probe*.out
 deploy.log
 nights_journal/
+__pycache__/
+.aoai
