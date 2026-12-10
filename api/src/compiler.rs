@@ -462,6 +462,16 @@ fn from_template(text: &str) -> Option<Compiled> {
     None
 }
 
+/// One whole line per write, one writer at a time: the rules of a ruleset compile in parallel, and
+/// `writeln!` with a formatted `Value` issues many small writes that interleaved into corrupt lines.
+fn append_line(file: &str, line: &str) {
+    static W: Mutex<()> = Mutex::new(());
+    let _g = W.lock();
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = f.write_all(format!("{line}\n").as_bytes());
+    }
+}
+
 pub async fn compile_text(text: &str) -> Option<Compiled> {
     let c = cache();
     if let Some(r) = c.done.lock().get(text) {
@@ -478,13 +488,7 @@ pub async fn compile_text(text: &str) -> Option<Compiled> {
             let r = compile_uncached(text).await;
             if let Some(rule) = &r {
                 c.done.lock().insert(text.to_string(), rule.clone());
-                if let Ok(mut f) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&c.file)
-                {
-                    let _ = writeln!(f, "{}", json!({"p": prompt_hash(), "text": text, "rule": rule}));
-                }
+                append_line(&c.file, &json!({"p": prompt_hash(), "text": text, "rule": rule}).to_string());
             }
             r
         })
@@ -554,6 +558,27 @@ pub fn prewarm(rs: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cache_append_keeps_whole_lines() {
+        let p = std::env::temp_dir().join(format!("nw-cache-append-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let file = p.to_string_lossy().to_string();
+        let pad = "x".repeat(5000); // bigger than one atomic pipe-sized write
+        std::thread::scope(|s| {
+            for t in 0..16 {
+                let (file, pad) = (&file, &pad);
+                s.spawn(move || {
+                    for i in 0..50 {
+                        append_line(file, &json!({"t": t, "i": i, "pad": pad}).to_string());
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&p).unwrap_or_default();
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(text.lines().count(), 800);
+        assert!(text.lines().all(|l| serde_json::from_str::<Value>(l).is_ok()));
+    }
     #[test]
     fn checks() {
         assert_eq!(text_numbers("at least 50000 Taka, -5 or 10 minutes"), vec![50000, -5, 10]);
