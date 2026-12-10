@@ -3,9 +3,10 @@
 
 Spec references: PS = Night_Watch_Problem_Statement.pdf, RL = Night_Watch_Rule_Language.pdf.
 Every expectation is quoted from the spec next to its check.
-Run: py -3 tests/adversary_nights.py   (server at 127.0.0.1:18080)
+Run: py -3 tests/adversary_nights.py [--url https://host]   (default 127.0.0.1:18080)
 """
 import copy
+import sys
 import json
 import time
 import urllib.error
@@ -13,7 +14,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-URL = "http://127.0.0.1:18080/decide"
+URL = (sys.argv[sys.argv.index("--url") + 1] if "--url" in sys.argv else "http://127.0.0.1:18080").rstrip("/") + "/decide"
 NS = "2026-12-10T22:30:00+06:00"  # night_start
 TS = "2026-12-10T23:00:00+06:00"
 NEXT_DAY = "2026-12-11T00:00:00+06:00"

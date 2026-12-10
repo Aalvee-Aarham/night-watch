@@ -1,87 +1,69 @@
-# Issue #1: Night simulator and hand-checked synthetic nights
+# Issue #6: Prod soak, restart test, submission + freeze package
 
-Branch: `issue1`. Open problems and spec ambiguities are in [issues.md](issues.md).
+Branch: `issue6` (the issue asked for `issue-6-soak-submission`; the branch name follows the team lead's request). Findings and risks: [issues.md](issues.md).
 
-## What was added
+## What was added or changed
 
-| File | What it does |
+| File | Change |
 |---|---|
-| `tools/nightsim.py` | Replays nights against `POST /decide` and diffs every response field by field, the way the grader does. Python 3, stdlib only. |
-| `tests/nights/01..13_*.json` | 13 synthetic nights in the Night 0 format. Each one targets one behaviour, and every delivery has a `why` that cites the spec. |
-| `tools/make_nights.py` | Generates `tests/nights/*.json`. Expected answers are hand-written literals; only envelopes (timestamps, customer blocks) are generated. Edit this file, not the JSON. |
-| `tools/test_nightsim.py` | Self-test with no real server. An oracle replays the expected answers, so every night must PASS. One corrupted expectation must FAIL, and the lint must catch a duplicate that expects a different answer. |
+| `tests/adversary_nights.py` | `--url` flag (defaults to `http://127.0.0.1:18080`), so the 225 checks can run against prod. |
+| `tools/nightsim.py` | The summary line also prints **max** `/decide` latency (gap waits and compiles excluded), next to p50/p99. |
+| `tools/stress.py` | An HTTP error with a non-JSON body (an Azure proxy page) is reported as `{"_raw": ...}` instead of crashing the whole run. This happened once on prod (see issues.md F2). |
+| `docs/video_script.md` | A 3½-minute script: problem, architecture, ordering, ledger, LLM ensemble, restart journal, test evidence. |
+| `docs/submission.md` | The PS §13 checklist: URL, repo, organizer collaborator, video, who submits, by 21:45. |
+| `docs/freeze.md` | The 22:00 freeze steps, what the lock does and doesn't block, the no-touch list, the `/health` watch rota. |
 
-## How to run
+`--parallel N` already existed in nightsim (issue #1), so it wasn't added again.
 
-```
-py -3 tools/nightsim.py --url http://127.0.0.1:18080 problem_set/Night_Watch_Night_0.json tests/nights/*.json
-py -3 tools/nightsim.py --parallel 8 --url ... tests/nights/*.json   # Part C: load, reports p50/p99
-py -3 tools/nightsim.py --lint tests/nights/*.json                   # checks the night files only
-py -3 tools/test_nightsim.py                                          # self-test of the harness
-py -3 tools/make_nights.py                                            # rebuild the nights after editing
-```
+## Part A: production soak results (10 Dec, 19:10–19:40 BST, from a home connection in Bangladesh)
 
-Output is one PASS/FAIL line per night. Each failure shows `seq`, the delivery index, the field, and expected vs got. The exit code is 1 on any failure.
+| Run | Result |
+|---|---|
+| `nightsim` Night 0 + 14 synthetic nights, sequential | 14/15 on the first run. N05 failed only on latency: one request took 2578 ms. Three N05 reruns: one more 2.6 s spike on a different delivery, then 2× PASS. **The cause is our client network, not prod** (F1). p50 401 ms, p99 1253 ms, max 2578 ms. |
+| `nightsim --parallel 10`, all 15 nights, 2 runs | **15/15 and 15/15.** p50 335/359 ms, p99 947/829 ms, max 959/862 ms over 167 requests (gap waits excluded). No request over 2 s. |
+| `tools/stress.py <prod>` | First run crashed: prod sent a non-JSON HTTP error at about 19:15 BST (F2). Rerun: **all 11 checks PASS** (gap timeout, stale, dup, mismatch, 30-way rush, 8 parallel nights). |
+| `tests/adversary_nights.py --url <prod>` | First run: 225 checks, 4 failed, all `status None` (no response) in the same 19:15 window (F2). Rerun: **checks=225 failed=0**. |
+| Baseline | `GET /health` costs 0.43–0.77 s from here: each request opens a new TLS connection to Indonesia Central. All latencies above include this. They're raw numbers, with nothing subtracted. |
 
-## nightsim behaviour (Part A and Part C)
-- **`seq` waves** are sent one at a time: each waits for its response before the next is sent.
-- **`ooo` deliveries that share a `block`** are sent concurrently, spread over at most `--stagger-ms` (100). They go out in the order given by `waves[block].order`. Night 0 lists seq 3 before seq 4 but `waves` says `[4, 3]`, so taking the listed order would never send anything out of order. The self-test asserts that seq 4 is sent first.
-- **Compared:** the HTTP status first. For error bodies, `error`. Otherwise `decision`, `reason_codes`, `matched_rules`, `actions`, `balance_after` (missing = null), and each expected `facts` key (missing = null).
-  - `explanation` is never compared.
-  - Values are compared as canonical JSON, so `5` ≠ `5.0` and `true` ≠ `1`.
-- **Session ids:** every run maps each original `session_id` to a fresh random one. You can rerun against a live server, and the isolation night's two sessions stay separate.
-- **Latency:**
-  - A request slower than 2 s fails (Part C).
-  - Gap waits (marked `min_latency_ms`), SESSION_START and RULES_UPDATE are allowed up to 8 s instead, since rule compiling counts toward the 8 s limit (RL §1.8). They are left out of p50/p99.
-  - The client timeout is 9 s, so a hung server shows up as a failure, not a hang.
-- **Extra delivery keys** beyond the Night 0 format:
-  - `raw`: a literal body, used for broken JSON.
-  - `delay_ms`: wait before sending.
-  - `min_latency_ms` / `max_latency_ms`: latency bounds.
-  - `why`: the spec citation.
-  - nightsim also sends an `X-Nightsim-Delivery` header, which only the self-test oracle uses.
-- **`--lint` checks:**
-  - A duplicate (same session, seq and payload) must expect the same answer.
-  - The same seq with a new payload must expect `PAYLOAD_MISMATCH`.
-  - `ts` must strictly increase with seq.
-  - `received_at` must be ≥ `ts`.
-  - Every delivery must have a `why`.
+**Latency breakdown** (150 fresh connections, `POST /decide`; probe script in the PR comment):
 
-## Synthetic nights (Part B); the issue's 12 items, plus one more
+| Phase | p50 | p99 | max |
+|---|---|---|---|
+| DNS | 66 ms | 427 ms | 435 ms |
+| TCP connect | 89 ms | **2298 ms** | **2300 ms** |
+| TLS | 93 ms | 567 ms | 778 ms |
+| Server (request sent → first byte) | 178 ms | 403 ms | 486 ms |
 
-| # | File | Covers |
-|---|---|---|
-| 1 | `01_duplicates` | Seq sent 2× and 3×, also after a RULES_UPDATE (old rules and old balance repeated). Duplicate SESSION_START does not reset rules or balance. Duplicate SESSION_END. |
-| 2 | `02_payload_mismatch` | Different amount → 409. Original still answers. A mismatch on a LOGIN. The mismatch debits nothing. |
-| 3 | `03_out_of_order` | Waves `[4,3]` (SIM swap then transfer, `f.mins_since_sim_swap` = 15) and `[7,6,5]` (debit order plus a fresh swap). |
-| 4 | `04_gap_timeout` | Seq 3 dropped: seq 4 is answered after about 1.5 s without it (fact = null). Late seq 3 after 4.5 s → `STALE_SEQ`. The stale event is not stored. |
-| 5 | `05_validation` | `MALFORMED_JSON` ×2, `MISSING_FIELD` ×3 (including absent `first_seen`), `INVALID_FIELD` ×8 (0, -5, 5.5, "500", `true`, SWIFT, "yesterday", success "true"), `UNKNOWN_TYPE`, `UNKNOWN_SESSION`, `UNKNOWN_ACCOUNT` ×2. An invalid seq does not take the turn. Absent or null memo, null `first_seen`. INTERNAL credit. |
-| 6 | `06_ledger` | APPROVE debits, HOLD reserves, DECLINE no change. SALARY/REMITTANCE credit. MFS/BILL/CARD debit. INTERNAL credits the receiver at once. |
-| 7 | `07_insufficient_funds` | amount > balance → `INSUFFICIENT_FUNDS`, no rules. amount == balance reaches the rules. A HOLD lowers the available balance to 0. |
-| 8 | `08_hold_capacity` | Capacity 2: third HOLD → `APPROVE [HOLD_CAPACITY_EXCEEDED]` (debited, matched_rules kept). FRAUD gives no capacity back. New Dhaka hour at 23:00:00. |
-| 9 | `09_verdicts` | FRAUD releases, LEGIT captures, second verdict ignored, LEGIT on INTERNAL credits the receiver. Verdict on an APPROVE, a future seq or a DECLINE has no money effect. FRAUD flags the payee (`counterparty.confirmed_fraud`), and the fact is null on non-transfers. |
-| 10 | `10_freeze` | Freeze action, then money-out `ACCOUNT_FROZEN` (before funds), incoming still credits, RULES_UPDATE does not unfreeze. |
-| 11 | `11_isolation` | Two sessions with the same account id and different balances, interleaved concurrently. |
-| 12 | `12_concurrency_rush` | 30 concurrent transfers of 7000 on 100000, shuffled send order. Seqs 2–15 approve and seqs 16–31 get `INSUFFICIENT_FUNDS`, with 2000 left. |
-| 13 | `13_concurrent_duplicates` | Copies of the same seq racing in one wave get one identical answer and one money effect. |
+The 2.3 s outliers are all in TCP connect, a SYN retransmit on our side. The server never took more than 486 ms, including the round trip. PS §12's enforced limit is 8 s per request; 2 s is our own stricter bar.
 
-Rule texts use very simple English that follows the conventions in Rule Language §1.7. Each night is built so that at most one rule can match any event.
+### Restart recovery
+- **Locally: PASS.** Release build, `NIGHTS_DIR` and `RULES_CACHE` in temp dirs. The steps:
+  1. `replay.py --sid SOAK-LOCAL --part 0:6 tests/nights/t01_ledger.json` → PASS.
+  2. The process was killed hard, then started again. `/health` was back in **119 ms**, and the log said `restored night SOAK-LOCAL up to seq 5`.
+  3. `--part 6:17` → **PASS** (11 deliveries).
+- **Control:** the same restart with an empty journal dir makes `--part 6:17` fail with `UNKNOWN_SESSION`. So the test really checks recovery.
+- **On prod: NOT DONE. The owner needs to run it.** This machine has no `az` CLI and no `.deploy`, and Azure login needs the owner's MFA. The issue also requires announcing a prod restart in the issue first. Commands for the owner, **before 21:30 BST**, in Git Bash, from the repo root:
+  ```bash
+  P=https://hackapi-0575530484.azurewebsites.net; SID=SOAK-$(date +%H%M)          # fresh sid, never reuse one
+  py -3 tools/replay.py --url $P --sid $SID --part 0:6 tests/nights/t01_ledger.json
+  T0=$(date +%s); az webapp restart -g rg-hack -n hackapi-0575530484
+  down=0; while :; do c=$(curl -s -o /dev/null -m 5 -w '%{http_code}' $P/health); [ "$c" != 200 ] && down=1
+    [ "$c" = 200 ] && { [ $down = 1 ] || [ $(( $(date +%s)-T0 )) -gt 120 ]; } && break; sleep 1; done
+  echo "first 200 after restart: $(( $(date +%s)-T0 )) s (saw downtime: $down)"   # grader allows 90 s
+  py -3 tools/replay.py --url $P --sid $SID --part 6:17 tests/nights/t01_ledger.json   # must PASS
+  ```
+  `saw downtime: 0` means the old process kept answering through the restart (no visible gap). The number is then an upper bound on time-to-ready, not a measured cold start.
 
-## Verification done
-- **Self-test:** `py -3 tools/test_nightsim.py` passes.
-  - The oracle passes every night: Night 0, my 13, and the teammate's `t01_ledger`.
-  - The corrupted expectation fails as expected, and the lint catches the bad duplicate.
-- **Lint:** `--lint` is clean on all files.
-- **Against the real engine:** `origin/main` @ `327da34`, release build, local, port 18080.
-  - **Without LLM keys** (no `env` file on this machine), 6/15 pass: 02, 04, 05, 11, 12, 13. Every night with rules fails, because nothing compiles and no rule ever matches. That's expected, not an engine bug.
-  - **With the rules compiled by hand,** 15/15 pass, including Night 0. I started the server with `RULES_CACHE` pointing at a copy of `tests/compiled_rules.jsonl`. Night 0's compiled rules are the published RL §1.7 answer.
-  - I repeated the run 5× with `--parallel 15`: 15/15 every time, `/decide` p50 about 7 ms and p99 155–190 ms. The p99 comes from out-of-order waves waiting up to 100 ms for the missing seq.
-- **No engine fixes were needed.** No night found a bug in ordering, idempotency, ledger, concurrency or validation.
-- **Not covered:** live LLM rule compilation. With a real `env`, run nightsim without `RULES_CACHE`; any new failure is then a compile problem (issue #2), not the engine.
+### Other checks
+- `py -3 tools/test_nightsim.py` → `self-test OK`, after the nightsim change.
+- `cargo test --release` → 4 passed, including `night::tests::features_by_hand` (48 hand-computed facts).
+- `fuzz.py` was **not** re-run in this issue. The video's "540 mutations, no 5xx" comes from README §4.
 
-To test the engine without an LLM:
-```
-RULES_CACHE=$PWD/tests/compiled_rules.jsonl PORT=18080 api/target/release/api   # use a copy if you will compile live
-py -3 tools/nightsim.py --url http://127.0.0.1:18080 problem_set/Night_Watch_Night_0.json tests/nights/*.json
-```
-`tests/compiled_rules.jsonl` is written by `tools/make_nights.py`: every rule text of the nights, compiled by hand.
+## Part B: submission package
+- `docs/video_script.md`, `docs/submission.md` and `docs/freeze.md` are done.
+- **Still TODO for a human:**
+  - the organizer's GitHub handle (from the Participant Guidelines; it isn't in the repo);
+  - the video link;
+  - the name of whoever submits the form by 21:45;
+  - the watch-rota names.
+- The evidence counts in the video were checked against this run, not copied from the issue. The issue said "15 synthetic nights"; the repo has **14** synthetic nights (13 + `t01_ledger`) plus Night 0, so 15 nights in total.

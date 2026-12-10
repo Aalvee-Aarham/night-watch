@@ -227,7 +227,7 @@ def main(argv=None):
             failed += bool(lines)
             print(("FAIL " if lines else "PASS ") + name + "".join("\n" + x for x in lines), flush=True)
     print(f"{len(nights) - failed}/{len(nights)} nights passed; /decide p50 {pct(lat, .5):.0f} ms, "
-          f"p99 {pct(lat, .99):.0f} ms over {len(lat)} requests (gap waits excluded)")
+          f"p99 {pct(lat, .99):.0f} ms, max {max(lat, default=0):.0f} ms over {len(lat)} requests (gap waits excluded)")
     return 1 if failed else 0
 
 

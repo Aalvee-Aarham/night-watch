@@ -1,22 +1,57 @@
-# Issue #1: open problems and spec ambiguities
+# Issue #6: findings from the prod soak and freeze prep
 
-## Status of "Done when"
-1. **nightsim passes Night 0: done, with one caveat.** Against the engine on `main` (`327da34`), Night 0 and all 14 other nights pass when the rules are compiled by hand (`tests/compiled_rules.jsonl`). Live LLM compiling wasn't tested: there's no `env` file with API keys on this machine. Without keys the engine answers ACK and then applies only the default, so every rules night fails. Run it once with the real `env`.
-2. **Nights committed: done.** 13 under `tests/nights/`, next to the teammate's `t01_ledger.json`.
-3. **Failures against our server: none from the engine.** The results are posted on issue #1.
-4. **Rust:** HANDOFF.md said Rust 1.100 was installed, but it wasn't on this machine. It was installed during this work with rustup (1.100.1, user level).
+(Issue #1's open questions, which were in this file before, are in git history (`git show 0ac631b:issues.md`) and on issue #1. The A1 rule-combining question is tracked in `RULES.md` / README §7.)
 
-## Problems in the issue text itself
-4. **Night 0's send order contradicts its listed order.** The issue says ooo deliveries go "in the listed order", but `Night_Watch_Night_0.json` lists seq 3 before seq 4 while `waves[0].order` is `[4, 3]`. Following the listed order would never test out-of-order delivery. nightsim uses `waves[block].order`, taking the ooo waves by index, and falls back to the listed order when there is no `order`. It's an assumption that `block` N means the N-th ooo wave; Night 0 has only one.
-5. **The stagger meaning is unclear.** The issue says "0–100 ms stagger between sends". PS §6.2 says "Stagger inside an out-of-order wave: at most 100 ms". With 30 sends at up to 100 ms each, the lowest seq can arrive about 3 s late, which is past `gap_timeout_ms` = 1500. A correct server would then give it up and answer `STALE_SEQ`, so the rush test would fail on a correct server. nightsim spreads the whole block over at most 100 ms instead (`--stagger-ms`).
+## Prod behaviour
 
-## Spec ambiguities (none of the nights tests these; each needs a decision in RULES.md)
-6. **Several matching rules with different decisions.** PS §8.2 says `reason_codes` come "from the matched rules" and `matched_rules` are listed in evaluation order. Neither document says how the final decision is chosen when several non-stop rules match: the first match, the most severe, or the last. Every synthetic night is built so that at most one rule matches. **Found while testing:** the engine picks the most severe decision (`api/src/engine.rs:485`, DECLINE > HOLD > APPROVE), but the team's own `research_notes/night_watch_ambiguities.md` A1 recommends "last matched rule wins". The code and the notes disagree; the owner should pick one.
-7. **The PS §6.2 timing table is garbled in the PDF.** Its labels and values are out of line, so "1500 ms in every night", "at most 100 ms", "at least 4 s" and "about 30 requests" were matched to their rows by reading the table.
-8. **A duplicate that differs only in `received_at`.** PS §6 defines a duplicate as "same seq, same payload". It doesn't say whether a different `received_at` counts as a different payload (→ `PAYLOAD_MISMATCH`) or not, since no rule uses it. The nights use byte-identical duplicates only. The engine ignores `received_at` when comparing payloads (`payload_key` in `api/src/routes.rs`).
-9. **A duplicate `SESSION_START` in the middle of the night.** N01 expects the stored ACK and no reset of rules or balances, following PS §6 ("answer a duplicate with exactly the response you gave that seq the first time"). A server that re-initialises the night on SESSION_START would fail this.
-10. **Validation precedence.** PS §8.4 says each invalid test event has exactly one problem, so the nights never combine problems. The order of checks (for example `UNKNOWN_SESSION` against a field error) is untested.
-11. **When a late event counts as STALE.** N04 sends the late seq 3 4.5 s after seq 4 was answered. A copy that arrives inside the gap wait, or less than 4 s after the slot is given up, isn't tested; PS §6.2 only promises late copies arrive at least 4 s later.
-12. **The verdict on a future seq.** N09 expects no effect, per PS §10.4 "is still in the future". It doesn't test whether a FRAUD verdict on a future TRANSFER flags its payee once the transfer is processed. The payee in N09 was already flagged, on purpose.
-13. **Rule compilation is assumed correct.** The nights use simple rule texts, but the server still compiles them with the LLM. A failure on a night may come from compilation (issue #2), not the engine. Check `matched_rules` first.
-14. **Facts with an empty expectation.** Rules that read only `event.amount` give `facts: {}`. nightsim checks only the expected keys, so extra fact keys from the server are not flagged. This follows PS §8.2: "names that are not in the keyword table are not graded".
+**F1. 2–3 s outliers are our network, not prod.** No action needed.
+- Two `/decide` calls in nightsim took 2578 ms and 2674 ms, on different deliveries of N05 (cheap 400 validation answers).
+- A phase probe (150 fresh connections) puts every outlier in **TCP connect, about 2.3 s**: a lost SYN, retried by Windows.
+- The server phase never went above 486 ms, including the round trip. With 10 nights in parallel, max was 959 ms.
+- If the grader's network is clean, prod is well inside PS §12's 8 s limit.
+
+**F2. One window of errors on prod, about 19:15–19:17 BST (13:15–13:17 UTC).** Unexplained, and the owner should check it.
+- `stress.py` got an HTTP error with a **non-JSON body** on a `SESSION_START`. A non-JSON body is an Azure front-end or proxy page, not our app, which always answers JSON.
+- `adversary_nights.py` got **no response at all** on 4 consecutive requests (`status None`).
+- From about 19:18 on, everything passed: stress 11/11, adversary 225/225, nightsim 15/15 twice.
+- Most likely cause: a redeploy or restart by a teammate (main was updated at 19:00), or an App Service platform recycle.
+- If it happened during the evaluation, PS §5.1 says every check on those events fails.
+- **Action for the owner, read-only:** in the Azure portal, look at the app's Activity log and Deployment Center history around 13:15 UTC, or run `az webapp log deployment list -g rg-hack -n hackapi-0575530484`. If nobody deployed or restarted, it was the platform. Then it can happen again during the 48 hours, and the journal is our only protection.
+
+**F3. The prod restart test is not done; only the local one is.**
+- Locally, kill and restart recovery passes, and `/health` is back in 119 ms. A control run with an empty journal fails, so the test does discriminate.
+- The prod run needs `az` with the owner's MFA, before 21:30 BST. Commands are in `summary.md`. Announce it in issue #6 first.
+
+## Freeze risks
+
+**F4. `freeze.sh` only works where `.deploy` exists.**
+- It runs `source .deploy` under `set -u`; `.deploy` is gitignored and missing on this machine.
+- The fix, already in `docs/freeze.md`: `printf 'RG=rg-hack\nAPP=hackapi-0575530484\n' > .deploy` before freezing.
+
+**F5. `deploy-azure.sh` without `.deploy` creates a new app.**
+- Line 12: `APP=${APP:-hackapi-<random>}`.
+- A teammate running it on a fresh clone won't touch prod; it creates and bills a second app. That's harmless to the score, but confusing.
+
+**F6. The freeze is not enforced.**
+- The `CanNotDelete` lock doesn't block deploy, restart or config changes.
+- `.frozen` is local to the machine that ran `freeze.sh`.
+- Only discipline protects the deployment. `docs/freeze.md` lists the no-touch commands.
+
+**F7. The service still depends on live LLM keys during the evaluation.**
+- Hidden nights bring new rule texts, which are compiled live (Groq/Gemini free keys in app settings).
+- If keys are revoked, quota runs out, or a provider is down, rules are skipped and retried in the background, so those events lose rule marks.
+- Don't rotate or revoke keys until 14 Dec. The Azure OpenAI backstop lane is wired in but not created (README §7). Adding it after 22:00 would be an app-settings change, which isn't allowed.
+
+**F8. Uptime dates.**
+- PS §12 enforces uptime until **12 Dec 22:00**; CLAUDE.md, HANDOFF and freeze.sh say 14 Dec 22:00 (finalist announcement).
+- No conflict: keep it up and untouched until 14 Dec. The Azure for Students credit must last at least that long (B1 is about $0.45/day).
+
+## Issue text
+
+**F9. The "15 synthetic nights" count in the issue is off by one.**
+- The repo has 14 synthetic nights (`tests/nights/01..13` + `t01_ledger`), plus Night 0.
+- The video script says "14 synthetic nights, 15 nights in total".
+
+**F10. The issue's 2 s latency bar is ours, not the grader's.**
+- PS §12 enforces 8 s per `/decide`. The 2 s bar (issue #1 Part C) is a useful early warning.
+- Failing it from a home connection (F1) is not a prod bug.
