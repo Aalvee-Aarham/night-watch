@@ -1,56 +1,210 @@
-# Night Watch: a real-time fraud rule engine (RUET CSE Fest 2K27, Mission 01)
+# Night Watch: a real-time fraud rule engine
 
-**Live:** https://hackapi-0575530484.azurewebsites.net (`GET /health`, `POST /decide`)
-**Stack:** Rust 1.100 · axum 0.8 · tokio. Deployed as a single static binary on Azure App Service (B1 Linux, Always On, Indonesia Central).
-**Rule compiler:** Azure OpenAI `gpt-4.1-mini` as the primary model, voting with free Groq/Gemini models (`gpt-oss-120b`, `gemini-3.x-flash`, `qwen3.8-27b`), plus deterministic checks with a one-shot repair round and a persistent cache.
+**RUET CSE Fest 2K27 · Mission 01**
+
+| | |
+|---|---|
+| **Live API** | https://hackapi-0575530484.azurewebsites.net (`GET /health`, `POST /decide`) |
+| **Stack** | Rust 1.100 · axum 0.8 · tokio. One static Linux binary on Azure App Service (B1, Always On, Indonesia Central) |
+| **Rule compiler** | Azure OpenAI `gpt-4.1-mini` as the primary model. Free Groq and Gemini models vote with it. Deterministic checks, one repair round, a persistent cache and a no-LLM fallback parser |
+| **Proof** | 15/15 night replays · 11/11 stress scenarios · 225/225 adversary checks · 72/72 edge probes · 540 fuzz mutations with 0 server errors · restart mid-night recovers exactly |
+
+## Contents
+1. [What the service does](#1-what-the-service-does)
+2. [Architecture at a glance](#2-architecture-at-a-glance)
+3. [Why Rust](#3-why-rust)
+4. [Repository structure](#4-repository-structure)
+5. [How we built it: initial repo, skills, agents, plugins and hooks](#5-how-we-built-it-initial-repo-skills-agents-plugins-and-hooks)
+6. [Our solutions, problem by problem](#6-our-solutions-problem-by-problem)
+7. [Testing methods](#7-testing-methods)
+8. [Demo console](#8-demo-console)
+9. [Architecture diagrams (10 Mermaid diagrams)](#architecture-diagrams)
+10. [The rule compiler in detail](#the-rule-compiler-in-detail), [scoring plan](#scoring-plan-vs-what-we-built), [run](#how-to-run-and-test), [deploy](#deployment), [risks](#known-risks-and-decisions), [credits](#ai-tools-used-and-credits-rulebook-31-41)
 
 ---
 
 ## 1. What the service does
 
-The grader streams simulated banking nights to `POST /decide`. For each event the service:
-1. validates it and returns an exact 400/409 error where needed;
-2. puts it in its place in the night (out-of-order, duplicate, dropped and late deliveries are all handled);
-3. keeps the bank's state: balances, holds, freezes, hold capacity, confirmed-fraud payees and full event history;
-4. compiles the risk desk's **spoken English rules** into exact condition trees, then evaluates them;
-5. returns the one correct response, with `decision`, `reason_codes`, `matched_rules`, `actions`, `balance_after`, `facts` and `explanation`.
+The grader streams simulated banking nights to `POST /decide`, one event per request. For each event the service:
 
-Everything except reading the English is deterministic Rust. The LLM is only used to **translate** a rule text, once per unique text. Its output is checked and cached, and it is never asked to make a decision.
+1. **validates** it and returns the exact 400 or 409 error body where needed;
+2. **orders** it within its night: out-of-order, duplicate, dropped and late deliveries are all handled;
+3. **keeps the bank's state**: balances, holds, freezes, hold capacity, confirmed-fraud payees and the full event history;
+4. **compiles** the risk desk's rules, written in **spoken English**, into exact condition trees, and evaluates them;
+5. **answers** with the one correct response: `decision`, `reason_codes`, `matched_rules`, `actions`, `balance_after`, `facts` and `explanation`.
 
-## 2. Architecture
+> **Design rule:** everything except reading English is deterministic Rust. The LLM only **translates** a rule text, once per unique text. Its output is checked and cached, and the LLM is never asked to make a decision.
 
-```
-HTTP (axum) ──► validate.rs ──► routes.rs (per-night ordering) ──► night.rs (ledger + pipeline) ──► engine.rs (facts, features, operators)
-   400 codes      exact §8.4       seq buffer, gap timer,            frozen → funds → rules →          49 features, built-ins,
-                  error codes      dup/mismatch/stale, journal       capacity → freeze → apply          strict typed operators
-                                            │
-                                            └──► compiler.rs ──► llm.rs (lanes × rotated keys) ──► Groq / Gemini / Azure OpenAI
-                                                  ensemble vote, structural + hallucination checks, cache file
+## 2. Architecture at a glance
+
+```mermaid
+flowchart LR
+    G[Grader<br/>HTTP clients] -->|POST /decide| AX[axum router<br/>ApiJson extractors]
+    AX --> V[validate.rs<br/>400 codes]
+    V --> R[routes.rs<br/>per-night Mutex<br/>seq buffer + gap timer<br/>dup / mismatch / stale]
+    R --> N[night.rs<br/>ledger + decision pipeline]
+    N --> E[engine.rs<br/>49 features, built-ins,<br/>typed operators]
+    R -->|RULES_UPDATE| C[compiler.rs<br/>cache → Azure → vote → checks → repair]
+    C --> L[llm.rs<br/>lanes × key pools<br/>cooldowns, deadline]
+    L --> AZ[(Azure OpenAI<br/>gpt-4.1-mini)]
+    L --> FR[(Groq / Gemini<br/>free lanes)]
+    C -.no LLM answer.-> FB[fallback.rs<br/>deterministic parser]
+    R --> J[(journal<br/>/home/nights/*.jsonl)]
+    C --> RC[(rules cache<br/>/home/rules_cache.jsonl)]
 ```
 
 | File | Responsibility |
 |---|---|
-| `api/src/validate.rs` | Envelope and per-type field validation, mapped exactly to `MALFORMED_JSON` / `MISSING_FIELD` / `INVALID_FIELD` / `UNKNOWN_TYPE`. Hand-written strict timestamp and date parser (no chrono). |
-| `api/src/routes.rs` | `/health`, `/decide`, `/debug/compile`. Per-night `tokio::Mutex`. A seq-ordered buffer with a oneshot channel per waiting request. Gap timer. Duplicate / `PAYLOAD_MISMATCH` / `STALE_SEQ`. `UNKNOWN_SESSION` / `UNKNOWN_ACCOUNT`. Append-only journal for restart recovery. |
-| `api/src/night.rs` | The bank: available balances, holds (reserve / release / capture), hold capacity per Dhaka clock hour, freezes, INTERNAL credits, analyst verdicts, confirmed-fraud payees, the decision pipeline of PS §10.2, explanations. |
-| `api/src/engine.rs` | Every fact in the keyword table: `event.*` paths, built-ins (`account.balance`, `txn.*`, `counterparty.*`) and all 49 `f.*` features, from one declarative spec table (event types, key, window, inclusive or not, filter, aggregate). Operators follow RL §1.4: strict types, missing values make a leaf false, NFC + lower-case `contains_any`. Evaluates rules in (priority, id) order with stop. |
-| `api/src/compiler.rs` + `prompt.txt` | English → `{when, decision, reason, freeze, stop}`. See §3. |
-| `api/src/llm.rs` | OpenAI-compatible client. A "lane" is one model with a pool of keys. Round-robin over keys; a 429 cools a key for 60 s; a 401/403/404 disables it for the day. |
+| `api/src/main.rs` | Boot: `/health` answers at once, state starts empty, tokio multi-threaded runtime. |
+| `api/src/validate.rs` | Envelope and per-type field validation, mapped exactly to `MALFORMED_JSON` / `MISSING_FIELD` / `INVALID_FIELD` / `UNKNOWN_TYPE`. A hand-written strict timestamp and date parser (no chrono). |
+| `api/src/error.rs` | The only place that shapes an error body, so every error path, including 404, 405 and panics, returns the spec's JSON. |
+| `api/src/routes.rs` | `/health`, `/decide`, `/debug/compile`. Per-night `tokio::Mutex`. A seq-ordered buffer with a oneshot channel per waiting request. Gap timer. Duplicate / `PAYLOAD_MISMATCH` / `STALE_SEQ`. `UNKNOWN_SESSION` / `UNKNOWN_ACCOUNT`. Ordered background journal for restart recovery. |
+| `api/src/night.rs` | The bank: available balances, holds (reserve, release, capture), hold capacity per Dhaka clock hour, freezes, INTERNAL credits, analyst verdicts, confirmed-fraud payees, the decision pipeline of PS §10.2, explanations. |
+| `api/src/engine.rs` | Every fact in the keyword table: `event.*` paths, built-ins (`account.balance`, `txn.*`, `counterparty.*`) and all 49 `f.*` features, from one declarative spec table. Strictly typed operators (RL §1.4). |
+| `api/src/compiler.rs` + `prompt.txt` | English → `{when, decision, reason, freeze, stop}`, explained [below](#the-rule-compiler-in-detail). |
+| `api/src/llm.rs` | OpenAI-compatible client. A "lane" is one model with a pool of keys, with round-robin and per-key cooldowns. |
+| `api/src/fallback.rs`, `fallback_facts.rs` | A deterministic English → tree parser, used only when every LLM lane fails: 93% precision on held-out texts. |
 
-### Ordering model (Out-of-order 12 marks, Idempotency 9 marks)
-- Each night has `next_seq`, a `BTreeMap` of held events and a map of stored replies.
-- A request whose seq isn't next is **held**: its HTTP request stays open until its turn.
-- When the gap before it fills, everything that is now in order is processed in one pass, and each waiting request gets its own reply.
-- **Gap timeout:** if the oldest held event has waited `gap_timeout_ms` (1500 ms), the missing seq(s) are given up and processing continues. A late copy of a given-up seq gets `409 STALE_SEQ`.
-- **Duplicates** get the byte-identical stored reply, even if the rules changed since. The comparison ignores `received_at`. A different payload under the same seq gets `409 PAYLOAD_MISMATCH`.
-- **Invalid events (400)** never enter the buffer, so they don't take their seq's turn.
+## 3. Why Rust
 
-### Concurrency and isolation (12 + 6 marks)
-- One `tokio::Mutex` per night. Check-then-act on balances happens under that lock, in seq order, so a 30-request rush on one account resolves exactly as if it were sequential.
-- Nights never share state. Many nights run in parallel on tokio's multi-threaded runtime.
+The score is decided by correctness under concurrency and by staying up, not by raw algorithms. Past graded API events (Code Samurai 2024, BUET CSE Fest, Rinha de Backend) lost most of their points to services that crashed, slept, raced or starved the CPU. Rust removes most of those failure modes at compile time:
 
-### Restart safety
-Every stored reply is appended to `/home/nights/<session>.jsonl` (Azure's persistent storage). If the process restarts mid-night, the first event for an unknown session rebuilds it from the journal: state is recomputed, and stored replies are reused verbatim for duplicates. Compiled rules also persist in `/home/rules_cache.jsonl`, so a restart needs no LLM calls. Tested by killing the server mid-night: the second half of the night still matched exactly.
+| Risk the grader probes | What Rust and our stack give us |
+|---|---|
+| **Data races** in the 30-request rush on one account | The compiler forbids unsynchronised shared mutation. Shared night state can only be reached through `Arc<Mutex<Night>>`, so check-then-act on a balance happens under one lock. |
+| **Crashes on hostile input** | No exceptions and no nulls. `Option`/`Result` force every missing field and bad type to be handled. We also ban `unwrap` and indexing on request data. |
+| **Exact JSON** (`5`, not `5.0`; exact keys) | Money is `i64` minor units, never floats. serde serialises exactly what we build, with no extra fields. |
+| **Holding requests open** while a seq gap fills | tokio tasks are cheap. Thousands of parked requests, each waiting on a oneshot channel, cost almost nothing. |
+| **Response time and cold start** | A native binary with no GC pauses, warm in milliseconds. Local p50 is 3 ms and p99 130 ms per `/decide`. |
+| **Deploy simplicity** | One static binary, cross-compiled from Windows with cargo-zigbuild, with no Docker and no runtime to install. |
+| **Restart safety** | The deterministic state machine can be replayed from its journal to the same bytes. |
+
+The cost was slower writing. AI pair-programming (Claude Code with a `rust-axum` skill and the rust-analyzer LSP plugin) closed most of that gap, and the compiler caught the mistakes the AI made.
+
+## 4. Repository structure
+
+```text
+.
+├── api/                      Rust service (the only thing deployed)
+│   ├── Cargo.toml
+│   └── src/
+│       ├── main.rs           boot, router
+│       ├── routes.rs         HTTP, per-night ordering, journal, restart recovery
+│       ├── validate.rs       field validation (PS §7, §8.4)
+│       ├── error.rs          the single error-body shaper
+│       ├── night.rs          the bank: balances, holds, freezes, pipeline
+│       ├── engine.rs         facts, 49 features, operators, rule evaluation
+│       ├── compiler.rs       rule text → condition tree (cache, ensemble, checks, repair)
+│       ├── prompt.txt        the compiler prompt (keyword table + RL §1.7 conventions)
+│       ├── llm.rs            LLM lanes, key pools, cooldowns, deadlines
+│       └── fallback*.rs      deterministic no-LLM parser
+├── problem_set/              official PDFs + Night 0: the source of truth
+├── RULES.md                  our numbered reading of the spec (R1–R25) + assumptions (A1–A10)
+├── tests/
+│   ├── nights/               14 hand-built night files (+ Night 0) with expected outputs
+│   ├── rules_corpus.jsonl    321 rule texts with hand-labelled trees (compiler golden set)
+│   ├── compiled_rules.jsonl  pre-compiled trees for the replay nights
+│   ├── adversary_nights.py   225 black-box checks written from the spec only
+│   └── hurl/                 HTTP-level contract tests
+├── tools/                    replay.py, nightsim.py, stress.py, edge_probe.py, compile_*.py,
+│                             make_nights.py, build_corpus.py, restart_test.sh
+├── scripts/                  check.sh, fuzz.py, smoke.sh, build-linux.sh, deploy-azure.sh,
+│                             freeze.sh, hook-*.sh, env.sh, dataset_scout.py
+├── demo/                     local web console: replay nights, bursts, live responses
+├── .claude/
+│   ├── skills/               7 project skills (see §5)
+│   ├── agents/               adversary, spec-auditor
+│   └── settings.json         hooks + rust-analyzer LSP plugin
+├── docs/                     freeze checklist, submission notes, video script
+├── research_notes/, reports/ edge-case and prior-art research
+├── CLAUDE.md, HANDOFF.md     instructions for the AI assistant and session handoff
+└── ai_log.md, summary.md     AI usage log and team summary
+```
+
+## 5. How we built it: initial repo, skills, agents, plugins and hooks
+
+### The initial repo (before the problem statement)
+We prepared a **reusable "hackathon API builder" base** before the event, without knowing the problem. It held what every graded HTTP/JSON contest needs:
+- an axum skeleton with `/health` answering from boot, and `ApiJson` / `ApiPath` / `ApiQuery` extractors whose rejections are JSON, never axum's plain text;
+- a single `error.rs` for error bodies, including 404, 405 and panics;
+- Azure deploy, smoke-test and freeze scripts, already deployed in the first 30 minutes;
+- `CLAUDE.md` with the lessons from past graded events ("status code first, then exact keys", "no panics on request data", "check-then-act in one lock scope", "never redeploy after the deadline");
+- the skills and agents below.
+
+When the problem set arrived, we wrote `RULES.md` (our numbered interpretation) first, then built the service module by module against it.
+
+### Claude Code skills (`.claude/skills/`)
+Skills are runbooks that the AI assistant loads when a task matches. Each encodes how *this* repo must be worked on:
+
+| Skill | What it enforces |
+|---|---|
+| `build-api` | Maps the problem statement to modules, tests to tools, and the run order of the pipeline. |
+| `verify-api` | The hidden-test hunt: replay, ordering and race stress, validation-order matrix, ledger facts, feature windows, compiler accuracy, live URL. Run before every deploy. |
+| `edge-cases` | Derives hidden-test edge cases from `RULES.md` and turns them into replay and stress checks. |
+| `rust-axum` | Rust + axum 0.8 + serde rules: exact-JSON recipes, numeric safety, locking, and a compile-error protocol. |
+| `llm-gateway` | What the LLM may and may not do, the ensemble vote, the fallback, and quota protection during a graded night. |
+| `dataset-scout` | Grows and maintains the 321-line compiler golden set. |
+| `azure-deploy` | Cross-compile, zip deploy, verify live, freeze, and fallbacks when Azure for Students blocks something. |
+
+### Agents (`.claude/agents/`)
+- **`adversary`**: an independent tester that reads only the spec and `RULES.md`, never the `api/` source, and writes tests to break the running API. Because it can't see the code, it can't inherit our blind spots. Its output became `tests/adversary_nights.py` (225 checks).
+- **`spec-auditor`**: a read-only final audit of the implementation against the spec, run before freezing.
+
+### Plugins and hooks (`.claude/settings.json`)
+- **rust-analyzer LSP plugin**: gives the assistant real type information and diagnostics instead of guessing.
+- **PostToolUse hook `hook-check.sh`**: after any edit to a `.rs` file, runs `cargo check` and feeds compile errors straight back to the assistant.
+- **PreToolUse hook `hook-freeze.sh`**: once `.frozen` exists, blocks every deploy, restart, app-settings change and `git push`, so nobody (human or AI) can change the graded deployment after the deadline.
+
+### Teamwork
+Work was split into GitHub issues, one per teammate and branch: the rule corpus and accuracy harness (#2), the fallback parser (#4), the edge-case audit (#13), research on reference repos (#8), and the cache-append fix (#14). Each branch was reviewed, merged and re-tested against the full suite.
+
+## 6. Our solutions, problem by problem
+
+| Problem | Our solution |
+|---|---|
+| **Out-of-order delivery** | Each night has `next_seq`, a `BTreeMap` of held events, and a oneshot channel per waiting request. A held request's HTTP call stays open until its turn, then each waiting request gets its own reply. |
+| **Dropped events** | Gap timeout: once the oldest held event has waited `gap_timeout_ms`, every missing seq below it is given up at once. A late copy gets `409 STALE_SEQ`. The timer pauses while a rules compile or a lock handover is in progress, so slowness on our side never turns into a false STALE. |
+| **Duplicates** | Stored replies are returned byte-identical, even after a rules change. The comparison ignores `received_at`. A different payload under the same seq gets `409 PAYLOAD_MISMATCH`. |
+| **30-request rush on one account** | One `tokio::Mutex` per night, with check-then-act on the balance under it, in seq order. It resolves exactly as if the requests were sequential. |
+| **Isolation** | No shared state between nights. Many nights run in parallel on tokio's multi-threaded runtime. |
+| **Ledger** | Available balance, holds (reserve, release, capture), INTERNAL credits to the payee, money-in even into a frozen account, analyst verdicts. |
+| **Hold capacity** | Final HOLDs per Dhaka clock hour. Over capacity → `APPROVE ["HOLD_CAPACITY_EXCEEDED"]`, and `matched_rules` is kept. |
+| **49 features** | One declarative spec table (event types, key, window, inclusive or not, filter, aggregate) instead of 49 hand-written functions. A missing key on the current event gives null, never 0. |
+| **English rules → trees** | Exact cache → template cache → Azure alone → free lanes voting in pairs → deterministic fallback. Hard checks, soft checks, one repair round, and `unknown.*` for concepts with no keyword. |
+| **Never 422** | A rule that fails to compile is skipped, retried in the background, and picked up as soon as it compiles. |
+| **LLM rate limits** | Per-key cooldowns (`retry-after` on 429, 24 h on 401/403/404), immediate rotation to the next key, waiting for Azure only when the deadline allows, and 79 free keys behind it. |
+| **Restarts** | Every stored reply goes to an ordered journal on `/home`. The first event of an unknown session rebuilds the night from it. Compiled rules persist too, so a restart needs no LLM calls. |
+| **Freeze safety** | A deploy-script deadline check, the `.frozen` hook, and Azure resource locks (CanNotDelete on the group, ReadOnly on the app). |
+
+## 7. Testing methods
+
+We tested in layers, from pure functions up to the live URL. Every layer runs against a local build and the live Azure URL.
+
+| Layer | Tool | What it proves | Result |
+|---|---|---|---|
+| Unit | `cargo test` | Validation, operators, canonical form, 48 hand-computed facts, compiler checks on all 321 corpus answers, fallback ratchet, whole-line cache writes | 10/10 |
+| Night replay | `tools/replay.py`, `tools/nightsim.py` | Full nights in the official format, diffing the 5 graded fields | 15/15 nights, p99 130 ms |
+| Ordering and races | `tools/stress.py` | Gap ≈ 1.5 s, late copy → 409, duplicates, mismatch, 30-way rush gives exactly 10 approvals, 8 parallel nights identical | 11/11 |
+| Black-box adversary | `tests/adversary_nights.py` | Spec-only tests written without seeing our code | 225/225 |
+| Edge probes | `tools/edge_probe.py` | 72 no-LLM checks from PS §5.1, §6, §7, §8.4 | 72/72 |
+| Fuzzing | `scripts/fuzz.py` | 540 mutated requests: wrong types, missing fields, garbage JSON | 0 server errors |
+| Compiler accuracy | `tools/compile_eval.py`, `compile_probe.py` | 321 hand-labelled rule texts | 91.8% semantic (Azure alone), 18/18 on the tricky set |
+| No-LLM mode | all lanes off | The fallback parser alone compiles all 14 night rule sets | 15/15 nights |
+| Restart | `tools/restart_test.sh` | Kill the server mid-night; the second half must still match | exact |
+| Live | `scripts/smoke.sh <url>` | After every deploy | green |
+
+`scripts/check.sh` runs fmt, clippy, the tests, the build, a local server, replay, stress and the compile probe in one go.
+
+## 8. Demo console
+
+`demo/` is a small local web console for showing the API working. It replays night files, fires bursts, and shows every response live.
+
+```bash
+node demo/serve.mjs                 # then open http://127.0.0.1:5173
+TARGET=https://hackapi-0575530484.azurewebsites.net node demo/serve.mjs   # point it at the live API
+```
+
+The API has no CORS and stays unchanged, so `serve.mjs` proxies `/api/*` to it. Replays and bursts run in the proxy, because browsers cap a host at 6 open requests.
 
 ## Architecture diagrams
 
@@ -377,7 +531,9 @@ flowchart TB
   FRZ -. "blocks redeploys after the deadline" .-> APP
 ```
 
-## 3. The rule compiler (Facts 18 + Rule engine 14 + Taka 12 marks depend on it)
+## The rule compiler in detail
+
+*Facts (18), Rule engine (14) and Taka (12) marks all depend on it.*
 1. **Prompt** (`api/src/prompt.txt`): the full keyword table, with each feature's window, key and whether the current event counts; every phrasing convention of RL §1.7 (boundaries, `neq` vs `not`, empty lists, type-named values, enums in plain words, outcome words); the three official examples.
 2. **Ensemble:**
    - **Primary model:** Azure OpenAI `gpt-4.1-mini`, a paid deployment (GlobalStandard, 200K tokens/min, 200 requests/min).
@@ -405,7 +561,7 @@ flowchart TB
 
 Earlier, on 18 deliberately tricky texts: **18/18 correct**, the two main lanes agreed on 17, Qwen settled the 18th, and the p100 compile time was 3.7 s, under the 8 s limit. The full harness is in issue #2.
 
-## 4. Scoring plan vs. what we built
+## Scoring plan vs. what we built
 
 | Dimension | Marks | How it's covered | Evidence |
 |---|---|---|---|
@@ -419,28 +575,30 @@ Earlier, on 18 deliberately tricky texts: **18/18 correct**, the two main lanes 
 | Validation | 7 | Exact codes per §8.4, invalid events don't take a turn | `scripts/fuzz.py`: 540 mutations, 0× 5xx |
 | Isolation | 6 | State per session | stress: 8 parallel nights identical |
 
-## 5. How to run and test
+## How to run and test
 
 ```bash
 cd api && cargo run --release            # reads ../env for GROQ_API_KEYS / GEMINI_API_KEYS (comma-separated)
 py -3 tools/replay.py problem_set/Night_Watch_Night_0.json tests/nights/*.json   # official-format replays
 py -3 tools/stress.py                    # gap timeout, stale, dup, mismatch, 30-way rush, 8 parallel nights
 py -3 tools/compile_probe.py             # tricky rule phrasings through /debug/compile
+py -3 tools/edge_probe.py http://127.0.0.1:8080   # 72 spec edge probes
+py -3 tests/adversary_nights.py --url http://127.0.0.1:8080   # 225 black-box checks
 cd api && cargo test                     # validation, operators, canonical form, 48-fact feature test
 ```
 
 Every test above also passes against the live Azure URL (pass it with `--url` or as an argument).
 
-## 6. Deployment
+## Deployment
 - `scripts/build-linux.sh` cross-compiles a static glibc 2.17 Linux binary with cargo-zigbuild. No Docker is needed.
 - `scripts/deploy-azure.sh` zip-deploys it to App Service B1 Linux with Always On. It sets `RULES_CACHE` and `NIGHTS_DIR` to `/home` and passes the LLM keys as app settings, which are never committed.
 - **Freeze at 10:00 PM:** `scripts/freeze.sh` writes `.frozen` and adds a CanNotDelete lock, so no redeploys happen during the 48-hour evaluation.
 
-## 7. Known risks and decisions
+## Known risks and decisions
 - **A1 (rule combining)**: when several rules match, the most severe decision wins (DECLINE > HOLD > APPROVE), and `reason_codes` lists the matched reasons in order, de-duplicated, with NONE dropped. The spec doesn't state this explicitly, and it's the only interpretation call that could move many checks. All interpretations are listed in `RULES.md`.
 - **Free LLM quotas during the 48-hour window:** Groq gives 8k tokens per minute per key, and only 6 of 37 Gemini keys can use 2.5-flash (we use 3.5-flash, which all keys can). The cache means each unique text costs about two calls in total. Azure OpenAI (gpt-4.1-mini in japaneast) is now the primary lane. Its hard ceiling is about 44 brand-new rule texts per minute: a 3.4k-token prompt plus the 1000-token cap, against 200K TPM. Azure for Students allows only one 200K pool, and the other allowed regions don't offer the model. The cache, the template reuse and the free lanes cover anything above that.
 
-## 8. AI tools used and credits (rulebook §3.1, §4.1)
+## AI tools used and credits (rulebook §3.1, §4.1)
 
 **AI coding assistant:** [Claude Code](https://claude.com/claude-code) with Claude Opus 5.5, used by every team member to write code, tests and docs. Commits it co-wrote carry a `Co-Authored-By: Claude` line. Every member reviewed and can explain the code (rulebook §4.1).
 
