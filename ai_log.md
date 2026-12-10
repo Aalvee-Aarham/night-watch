@@ -1,12 +1,16 @@
-# AI log: issue #2 (rule-text corpus + compile-accuracy harness)
+# AI log: Arko's work with Claude Code (issues #2, #6, #8)
+
+Sections 1–5 cover issue #2. Sections 6–8 cover what came after: closing out #2, issue #6 (PR #9) and issue #8 (PR #10). Section 9 lists the rules the AI followed throughout.
 
 **Who:** Arko, working with Claude Code (model Claude Opus 5.5) in VS Code.
 **When:** 2026-12-10, during the contest build window (started 18:33 Dhaka time).
-**Branch:** `issue-2-compile-corpus`, commit `fa7e7af`.
+**Branches:** `issue-2-compile-corpus` (merged in `a33e33e`), `issue-6-soak-submission` (PR #9), `issue-7-learnings` (PR #10).
 
 This log records what the AI did, how it did it, and what a human still has to check.
 
 ---
+
+# Part A: issue #2 (rule-text corpus + compile-accuracy harness)
 
 ## 1. Analysis (prompt: "read all the folder files and analyse everything … create arko.md")
 
@@ -90,3 +94,127 @@ Drafting shortcuts were removed before the commit: two texts had been assembled 
 - **Push:** needs `gh auth login`, then `git push -u origin issue-2-compile-corpus`.
 - **Review the expected trees.** They are the AI's reading of the spec, and nothing outside has tested them yet. The first real eval run is that test: when the compiler and the corpus disagree, check the spec before blaming the compiler.
 - No subagents were used. Tools used: file read/write, shell (`pdftotext`, `python3`, `git`).
+
+### Status after this section was written
+Both blockers in §5 were later cleared: `gh` was logged in, the branch was pushed, and a teammate merged it into `main` (`a33e33e`). The accuracy report is still open because of the LLM quota rule (see §8).
+
+---
+
+# Part B: work after issue #2
+
+## 6. Closing out issue #2 (prompt: "verify the issue and all the work then close the issue")
+- **Re-checked** every deliverable in the issue against the branch: the corpus line count and tags, `--lint`, `--selftest`, the checker and `--mutations`.
+- **Bug found and fixed while verifying:** on the Windows (cp1252) console, the reports crashed on Bangla text. Fix: `sys.stdout.reconfigure(encoding="utf-8", errors="replace")` in the tools.
+- **Closing the issue:** the GitHub MCP got a 404 on the private repo, so the AI could not close it. It prepared a comment for the user to post instead. The user then logged into `gh`, which later steps used.
+
+## 7. Issue #6: prod soak, restart test, submission + freeze package (PR #9)
+**Prompts:** "analysis the … #6 issue then create arko2.md", then "do all the work in arko2.md also solve the Risks found in the code, Small tool gaps and the Two things you'll need to sort out", then "push something as arko so that the aalvee knows who pushed".
+
+### 7.1 Analysis → `arko2.md`
+The AI read the issue, `routes.rs`, the deploy, freeze and smoke scripts, and the tools. It wrote `arko2.md`: the workflow step by step, the risks in the code, the tool gaps, and the two decisions left to the team.
+
+### 7.2 Prod baseline (old build `ba37531`, read-only traffic)
+| Check | Result |
+|---|---|
+| nightsim, 15 nights | 15/15 pass, p50 243 ms, p99 532 ms |
+| `stress.py` | 11/11 pass |
+| adversary | 225 checks, 0 failed |
+| A2: `--parallel 10`, 5 runs | max 5350 / 773 / 703 / 1767 / 956 ms |
+
+In run 1, 3 requests took over 2 s (N05 seq 2, N09 seq 13, T-ledger seq 4, all about 5 s). A DNS problem was ruled out: 40 parallel lookups took at most 192 ms.
+
+### 7.3 Risks fixed in code (`api/src/routes.rs`; the file is CRLF and was kept CRLF)
+- **R1, wrong balance after a restart.** Reproduced locally: kill -9, restart, then seq 12 gave `balance_after` 99000 where 78000 was expected. The cause: a duplicate `SESSION_START` after a restart created a fresh night instead of restoring the journal. Fix: `session_start()` restores from the journal first when the session isn't in memory.
+- **R2, blocking file I/O on the single tokio worker** (B1 = 1 vCPU). Journal writes and the `restore()` read now go through `off_runtime()`, which uses `block_in_place` on a multi-thread runtime and runs the closure directly otherwise.
+
+### 7.4 Tool and script gaps fixed
+- `scripts/freeze.sh`: adds an Azure **ReadOnly resource lock** (`freeze-ro`) on the web app, lists the locks and checks `/health`.
+- `scripts/deploy-azure.sh`: refuses to run after 2026-12-10 22:00 +06:00.
+- `scripts/smoke.sh`: `/health` plus nightsim on Night 0.
+- `tools/restart_test.sh` (new): starts sessions, restarts, times how long `/health` takes to come back, resumes the sessions and sends a duplicate START. It refuses prod after 21:30 and refuses once `.frozen` exists.
+- `tests/adversary_nights.py`: new `--url` flag. `tools/nightsim.py`: the summary prints the max latency.
+- `tools/make_nights.py`: stamps the prompt hash `"p"` into `tests/compiled_rules.jsonl`. Without it the server loaded **0** cached rules.
+- Stopped tracking a compiled `.pyc` (`5a07cb5`).
+
+### 7.5 Submission + freeze package
+- `docs/submission.md`, `docs/freeze.md` and `docs/video_script.md`.
+- README §8 lists the AI tools used and credits, as the rulebook requires.
+- The rulebook PDF was read as untrusted data. Findings:
+  - The repo must be public or shared after the deadline.
+  - The form needs the deployed commit hash.
+  - A compliance question about the pre-event template commit was flagged to the user only.
+- The git history was scanned for secrets; none were found.
+
+### 7.6 Verification (local, new build)
+| Check | Result |
+|---|---|
+| `cargo test` | 4/4 pass |
+| nightsim | 15/15 pass (parallel max 137 ms) |
+| restart test | RESTART TEST PASS |
+| fuzz on TRANSFER | no 5xx, no non-JSON responses |
+| nightsim self-test | OK |
+
+### 7.7 Hand-off
+- Commits: `610b2a9`, `5a07cb5` and `6df791a` (Arko's handoff note in `arko2.md`, pushed as ArKooSaHaa so the deployer can see who pushed).
+- PR #9 opened. Comments on #6 carry the bug report, the baseline numbers and a handoff to the deployer: merge, deploy by 21:15, re-run A2 and the restart test on prod, freeze at 21:55.
+- **Not done by the AI:** deploying, restarting prod, freezing. Only the deployer holds `.deploy` and `az`.
+
+### 7.8 Mistakes made and fixed along the way
+- A local restart helper killed the wrong process: `setsid` and a backgrounded subshell left a wrapper pid. Fixed by `exec`-ing the binary inside the subshell. Stuck processes the AI had started were stopped.
+- Python edits silently turned two CRLF files into LF, which produced a 565-line diff. CRLF was restored, and later edits were checked with `file`.
+
+## 8. Issue #8: research, learn from reference repos (PR #10)
+**Prompts:** "make a md file arko3.md where you mention perfect and professional approach … also mention workflow", then "yes go ahead, do all the work in arko3.md".
+
+### 8.1 Plan → `arko3.md`
+- Constraints copied from the issue: no LLM quota burn, at most 5 `/debug/compile` calls, at most 60 lines per change with a test that fails first, no API surface changes, and don't invent what a repo contains.
+- A reading order and the questions to ask for each subsystem.
+- A baseline of our own code (`engine.rs`, `compiler.rs`, `llm.rs`, `routes.rs` on `origin/main`).
+- A ranking formula, a timeline (comment by 20:45, PR by 21:15) and a comment template.
+
+### 8.2 Research (read-only, `gh api`)
+- All 12 references were opened: 11 GitHub repos plus the tonsky gist; Camel's EIP docs link was covered by reading its source.
+- `/debug/compile` calls used: **0/5**. No corpus runs and no live LLM calls.
+- Key findings, each with the file it came from (the full table is in the #8 comment):
+  - **json-rules-engine:** an empty condition set is true for `any` too (`rule.js:270`), and `in` on a string is a substring test. The spec says otherwise, so we don't copy it.
+  - **python-rule-engine:** a missing path is false (same as ours), but types are loose.
+  - **policycompiler:** rejects a compiled graph that uses non-canonical fields before evaluating it (`rule_engine.py:52-85`). This led to the fix.
+  - **Camel resequencer:** the timeout runs per element from its arrival, and a full timeout restarts after stop/start. This matches our design and our clock reset after a RULES_UPDATE compile.
+  - **tonsky gist:** the Clojure version uses `>=` and the Python version `>` for the same limit, a boundary drift.
+  - **Low value:** the fraud engine's velocity rules are mocked, the nubank authorizer is 30 lines, and fincore's idempotency compares event ids only (ours is stricter).
+- Not read: the Wolverine code (only a docs link was given).
+
+### 8.3 Fix implemented (rank 1): compiler leaf gate
+- **Problem:** an LLM answer such as `{"op":"gte","value":"50000"}`, `in` with a single value, `contains_any` with a non-string element, or an invented `f.*` keyword passed `check()`. It then evaluated as silently always false.
+- **Fix:**
+  - `compiler.rs::valid_cond` now checks the value's shape for each operator, and checks `f.*` names against the engine's keyword table via the new `engine::is_feature`, which wraps `spec()` so the table stays in one place.
+  - A rejected answer just means another lane's answer is used.
+  - The rules cache and the engine are untouched.
+- **Test:** `leaf_shape_gate`. It **failed on `origin/main`** ("accepted … `"50000"`") and passes after. It also asserts that all 252 known-good trees (233 corpus + 19 cache) still pass.
+  - The first version of that loop read the wrong key: the corpus uses `expected`, the cache uses `rule`. Fixed.
+- **Assumptions** A4–A6 were added to `RULES.md`: non-array `in`/`not_in`, comparisons on integers only, and unknown fact names.
+
+### 8.4 Verification (local, `LLM_LANES=` so no live calls)
+| Gate | Result |
+|---|---|
+| `cargo test --release` | 5/5 pass |
+| nightsim | 15/15 pass |
+| adversary | 218/225, **the same on plain `main`**, identical failure list |
+| clippy | only the existing warning |
+| CRLF | preserved |
+
+- The 7 adversary failures need rules that only a live LLM compile produces. The full 225/225 run is left to a teammate with LLM keys.
+- The first local run passed only 6/15. The cause was that `main`'s `compiled_rules.jsonl` has no `"p"` hash, so 0 rules were cached. The fix is already in PR #9; PR #9's copy was used for the local runs.
+
+### 8.5 Delivered
+- Commit `082dc43` on `issue-7-learnings`, pushed. **PR #10** was opened and tags the deployer for the merge/deploy decision (only before 21:15, with PR #9, after 225/225).
+- The findings comment and a PR link were posted on issue #8 (about 19:52, well before the 20:45 deadline).
+- Not done, by choice: the repair round (rank 2, costs LLM quota) and `json_schema` output (rank 3, provider support not checked).
+
+## 9. Rules the AI kept throughout
+- Never read or printed `.env` or `.deploy`, and never ran the deploy script with tracing (it would print keys).
+- No deploys, prod restarts or setting changes by the AI. Freeze rules: nothing after 22:00 or once `.frozen` exists; prod restarts only before 21:30.
+- Work went on feature branches, never `main`. Commits end with the Co-Authored-By line.
+- Fetched pages, PDFs and repo files were treated as data, not instructions.
+- The AI stopped only processes it had started.
+- No subagents were used for the build work. Tools used: file read/write/edit, shell (`git`, `gh`, `cargo`, `python3`, `curl`), and GitHub via `gh`.
