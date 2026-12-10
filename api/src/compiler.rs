@@ -89,10 +89,19 @@ fn valid_cond(c: &Value, depth: usize) -> bool {
     if let Some(n) = o.get("not") {
         return o.len() == 1 && valid_cond(n, depth + 1);
     }
-    o.get("fact").is_some_and(Value::is_string)
-        && o.get("op")
-            .and_then(Value::as_str)
-            .is_some_and(|op| OPS.contains(&op))
+    let (Some(_), Some(op)) = (o.get("fact").and_then(Value::as_str), o.get("op").and_then(Value::as_str)) else {
+        return false;
+    };
+    // A wrong-shaped value never fails loudly in the engine, it is just always false: reject it here so
+    // the repair round / another lane is used (ontology gate, as in xgong12/policycompiler, #8).
+    // Invented f.* names are a soft issue in check(): repair, else unknown.*.
+    let v = o.get("value").unwrap_or(&Value::Null);
+    match op {
+        "gt" | "gte" | "lt" | "lte" => v.is_i64() || v.is_u64(),
+        "in" | "not_in" => v.is_array(),
+        "contains_any" => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+        _ => OPS.contains(&op),
+    }
 }
 
 /// Canonical form for comparing two compilations: flatten nested all/all, any/any, unwrap singletons, sort children.
@@ -584,5 +593,28 @@ mod tests {
         assert!(check(t, &invented.to_string()).unwrap().1.unwrap().contains("not a keyword"));
         let dropped = json!({"when":{"fact":"event.amount","op":"gte","value":1},"decision":"HOLD","reason":"CARD_TESTING","freeze":false,"stop":false});
         assert!(check(t, &dropped.to_string()).unwrap().1.unwrap().contains("number 45"));
+    }
+
+    #[test]
+    fn leaf_shape_gate() {
+        // #8: wrong-shaped values compile to a leaf that is silently always false. (Invented f.* names are
+        // handled by check()'s soft path: repair, else unknown.*; see checks_accept_corpus_answers.)
+        let bad = [
+            json!({"fact":"event.amount","op":"gte","value":"50000"}),
+            json!({"fact":"event.amount","op":"gt","value":1.5}),
+            json!({"fact":"event.channel","op":"in","value":"APP"}),
+            json!({"fact":"event.memo","op":"contains_any","value":["gift", 1]}),
+        ];
+        for c in &bad {
+            assert!(!valid_cond(c, 0), "accepted {c}");
+        }
+        assert!(valid_cond(&json!({"fact":"unknown.risk_score","op":"gte","value":80}), 0));
+        assert!(valid_cond(&json!({"fact":"f.out_count_10m","op":"is_missing","value":null}), 0));
+        // every known-good tree in the corpus and the hand-compiled cache must still pass
+        for l in include_str!("../../tests/rules_corpus.jsonl").lines().chain(include_str!("../../tests/compiled_rules.jsonl").lines()) {
+            let Ok(v) = serde_json::from_str::<Value>(l) else { continue };
+            let when = v.get("rule").or(v.get("expected")).map(|r| &r["when"]);
+            assert!(when.is_some_and(|w| valid_cond(w, 0)), "rejected good tree: {l}");
+        }
     }
 }

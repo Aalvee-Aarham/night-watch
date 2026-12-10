@@ -59,3 +59,6 @@ Source of truth: `problem_set/Night_Watch_Problem_Statement.pdf` (PS) and `probl
 - A1 (above): how several matched rules combine.
 - A2: `type` that isn't a string → `INVALID_FIELD` (rather than `UNKNOWN_TYPE`).
 - A3: `received_at` is ignored when comparing duplicates.
+- A4: `in` / `not_in` with a value that is not an array -> the leaf is false (both). The spec is silent; json-rules-engine would do a substring test on a string, which we don't. The compiler now rejects such a tree, so this only matters for hand-written rules.
+- A5: gt/gte/lt/lte compare integers only (money is integer minor units). A non-integer value is false; the compiler rejects it.
+- A6: a fact name that isn't `event.*`, a built-in or a keyword-table `f.*` is missing. The compiler flags an invented `f.*` name, or a keyword whose window the text never says (a nearest-window guess), and asks the model once to fix it. If the fix fails, the fact becomes `unknown.<name>`, which the prompt and RL §1.6 require for a concept with no keyword.
