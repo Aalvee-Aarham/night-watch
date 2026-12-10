@@ -24,3 +24,11 @@ If `az` says AADSTS50076 / MFA / interaction required → the user must run `az 
 
 ## Freeze (at the submission deadline)
 `bash scripts/freeze.sh` → CanNotDelete lock plus a `.frozen` marker. deploy-azure.sh refuses to run after that. **Never redeploy, restart, or change app settings after the deadline**: changing the deployment scores zero. Ask the user to add a free uptime monitor on `/health`.
+
+## This service specifically
+- **Stateful and single-instance.** One B1 instance holds every night in memory. Never scale out — a second instance would have a different view of the night and break the ordering guarantees (R10, R21). Keep `--min-replicas 1 --max-replicas 1` on the Container Apps fallback too.
+- **`/home` is persistent storage.** The night journal (`/home/nights/<session>.jsonl`) and the compiled-rule cache (`/home/rules_cache.jsonl`) live there, so a process restart mid-night rebuilds the state and replays the stored replies verbatim. Do not point these at a temp dir — restart recovery is graded.
+- **`llm_cache.jsonl` ships inside the zip** (`scripts/build-linux.sh` copies it into `dist/`). Without it a cold start has to call the LLM, and the free quotas are small — the first grader event could time out. Keep the file committed and up to date; re-record only when the prompt changes.
+- **Prod runs `LLM_MODE=live`** with the cache preloaded. If every provider fails, the deterministic fallback in `api/src/fallback.rs` must still answer — never a 5xx.
+- **The grader streams continuously.** A cold `/health` after `az webapp restart` must answer fast (Always On, and never F1). Verify with `az webapp restart` **before** the deadline only.
+- **Environment** (`env` file, gitignored): `GROQ_API_KEYS` and `GEMINI_API_KEYS` are comma-separated key pools; `LLM_LANES` overrides `DEFAULT_LANES` in `api/src/llm.rs`. Never `bash -x` the deploy script — it prints the keys.
