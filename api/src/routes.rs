@@ -157,6 +157,12 @@ async fn drain(n: &mut Night) {
             let Pending { ev, key, tx, .. } = p;
             if ev.ty == "RULES_UPDATE" {
                 n.rules = compiler::compile_ruleset(&ev.raw["rules"]).await;
+                // Requests that arrived during the compile were stuck on the lock, not missing:
+                // restart the gap clock so they aren't given up as STALE_SEQ.
+                let now = Instant::now();
+                for p in n.pending.values_mut() {
+                    p.at = now;
+                }
             }
             let raw = ev.raw.clone();
             let reply = n.process(ev);
