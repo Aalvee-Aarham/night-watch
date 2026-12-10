@@ -151,6 +151,11 @@ const CARDK: &str = "card_id";
 const DEV: &str = "device_id";
 const CP: &str = "counterparty.account_id";
 
+/// True for a name in the keyword table (without the "f." prefix).
+pub fn is_feature(name: &str) -> bool {
+    spec(name).is_some()
+}
+
 fn spec(name: &str) -> Option<F> {
     use Agg::*;
     use Filt::*;
