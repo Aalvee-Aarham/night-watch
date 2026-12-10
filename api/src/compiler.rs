@@ -84,7 +84,7 @@ fn valid_cond(c: &Value, depth: usize) -> bool {
 }
 
 /// Canonical form for comparing two compilations: flatten nested all/all, any/any, unwrap singletons, sort children.
-fn canon(c: &Value) -> Value {
+pub(crate) fn canon(c: &Value) -> Value {
     let o = match c.as_object() {
         Some(o) => o,
         None => return c.clone(),
@@ -236,7 +236,15 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
     let deadline = Instant::now() + Duration::from_millis(ms);
     let n = lanes().len();
     if n == 0 {
-        return None;
+        // No LLM lane (replay mode with no cache, or every lane disabled): the deterministic
+        // parser is the only way to compile a rule. Without this the rule is skipped and the
+        // night answers "no rules matched", which is wrong.
+        let v = crate::fallback::parse(text);
+        eprintln!(
+            "compile: no lanes, fallback parser {}",
+            if v.is_some() { "ok" } else { "gave up" }
+        );
+        return v;
     }
     let (a, b) = tokio::join!(ask_lane(0, text, deadline), ask_lane(1, text, deadline));
     let mut votes: Vec<Compiled> = [a, b].into_iter().flatten().collect();
@@ -257,7 +265,18 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
     if votes.len() > 1 {
         eprintln!("compile: no agreement, using first lane's answer: {text}");
     }
-    votes.into_iter().next()
+    // Every lane failed: fall back to the deterministic parser, so the rule still runs.
+    match votes.into_iter().next() {
+        Some(v) => Some(v),
+        None => {
+            let v = crate::fallback::parse(text);
+            eprintln!(
+                "compile: no lane answered, fallback parser {}",
+                if v.is_some() { "ok" } else { "gave up" }
+            );
+            v
+        }
+    }
 }
 
 pub async fn compile_text(text: &str) -> Option<Compiled> {

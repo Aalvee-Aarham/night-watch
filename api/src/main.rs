@@ -2,6 +2,8 @@
 mod compiler;
 mod engine;
 mod error;
+mod fallback;
+mod fallback_facts;
 mod llm;
 mod night;
 mod routes;
