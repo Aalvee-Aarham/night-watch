@@ -4,6 +4,7 @@
   python3 tools/compile_eval.py --url http://127.0.0.1:18080 tests/rules_corpus.jsonl
   python3 tools/compile_eval.py --lint tests/rules_corpus.jsonl      # corpus only, no HTTP
   python3 tools/compile_eval.py --selftest tests/rules_corpus.jsonl  # harness checks itself
+  python3 tools/compile_eval.py --sample 40 --seed 1 --sleep 25 tests/rules_corpus.jsonl  # quota-aware
 
 Each corpus text is POSTed to /debug/compile {"text": ...}, which answers {"when","then","stop"}.
 Two scores:
@@ -16,6 +17,9 @@ path, which stays a mismatch: unlisted event fields may really be present on an 
 """
 import argparse
 import json
+import os
+import random
+import re
 import sys
 import threading
 import time
@@ -305,6 +309,41 @@ def coverage(rows):
     return facts, ops, tags, gaps, unused
 
 
+# ---- Quota-aware sampling (issue #5) --------------------------------------------------------
+PRIORITY_TAGS = ["include_flag", "window_collision", "unknown", "not", "neq", "neq_vs_not", "empty_in",
+                 "empty_all", "empty_any", "empty_not_in", "empty_contains", "type_named", "nested"]
+
+
+def template_key(t):
+    """Mirrors compiler.rs: texts with the same key reuse one LLM compilation."""
+    return re.sub(r"-?\d+", "#", re.sub(r'"[^"]*"', '"$S"', t))
+
+
+def sample(rows, n, seed, prompt=""):
+    """n rows: every tag once, 3 per priority tag, holdout first, no prompt examples or template twins."""
+    pool = list(rows)
+    random.Random(seed).shuffle(pool)
+    pool.sort(key=lambda r: "holdout" not in r["tags"])
+    seen = {template_key(r["text"]) for r in rows if r["text"] in prompt}
+    uniq = []
+    for r in pool:
+        k = template_key(r["text"])
+        if k not in seen:
+            seen.add(k)
+            uniq.append(r)
+    picked = []
+    count = Counter(t for r in rows for t in r["tags"])
+    wants = [(t, 3) for t in PRIORITY_TAGS] + [(t, 1) for t in sorted(count, key=lambda t: (count[t], t))]
+    for tag, k in wants:
+        for r in uniq:
+            if len(picked) >= n or sum(tag in p["tags"] for p in picked) >= k:
+                break
+            if tag in r["tags"] and r not in picked:
+                picked.append(r)
+    picked += [r for r in uniq if r not in picked][:max(0, n - len(picked))]
+    return picked
+
+
 # ---- Running against the server -------------------------------------------------------------
 def post(url, text, timeout):
     req = urllib.request.Request(url.rstrip("/") + "/debug/compile",
@@ -325,9 +364,11 @@ def post(url, text, timeout):
         return status, raw.decode("utf-8", "replace")[:300], dt
 
 
-def evaluate(rows, url, timeout, check=None):
+def evaluate(rows, url, timeout, check=None, sleep=0.0):
     results = []
     for i, r in enumerate(rows, 1):
+        if sleep and i > 1:
+            time.sleep(sleep)
         status, got, dt = post(url, r["text"], timeout)
         exp = r["expected"]
         ok_http = status == 200 and isinstance(got, dict)
@@ -341,10 +382,8 @@ def evaluate(rows, url, timeout, check=None):
             if check and ok_http:
                 res["flags"] = check(r["text"], got)
         results.append(res)
-        if sys.stderr.isatty():
-            print(f"\r{i}/{len(rows)}", end="", file=sys.stderr, flush=True)
-    if sys.stderr.isatty():
-        print(file=sys.stderr)
+        print(f"{i}/{len(rows)} line {r.get('_line')} {'ok' if semantic else 'MISS'} {status} {dt:.1f}s",
+              file=sys.stderr, flush=True)
     return results
 
 
@@ -462,6 +501,10 @@ def main():
     ap.add_argument("--selftest", action="store_true", help="run against a built-in stub server")
     ap.add_argument("--tag", action="append", help="only lines with this tag (repeatable)")
     ap.add_argument("--timeout", type=float, default=8.0)
+    ap.add_argument("--sample", type=int, help="stratified sample of N lines (spares the LLM quota)")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--lines", help="only these corpus line numbers, e.g. 4,17,90")
+    ap.add_argument("--sleep", type=float, default=0.0, help="seconds between requests (rate limits)")
     ap.add_argument("--out", help="also write the markdown report here")
     a = ap.parse_args()
 
@@ -486,11 +529,19 @@ def main():
         return 0 if selftest(rows) else 1
     if a.tag:
         rows = [r for r in rows if set(a.tag) & set(r["tags"])]
+    if a.lines:
+        want = {int(x) for x in a.lines.split(",")}
+        rows = [r for r in rows if r["_line"] in want]
+    if a.sample:
+        prompt = os.path.join(os.path.dirname(__file__), "..", "api", "src", "prompt.txt")
+        with open(prompt, encoding="utf-8") as fh:
+            rows = sample(rows, a.sample, a.seed, fh.read())
+        print("sample lines:", ",".join(str(r["_line"]) for r in rows), file=sys.stderr, flush=True)
     try:
         from compile_check import check
     except ImportError:
         check = None
-    res = evaluate(rows, a.url, a.timeout, check)
+    res = evaluate(rows, a.url, a.timeout, check, a.sleep)
     rep = report(res, a.url)
     print(rep)
     if a.out:
@@ -502,5 +553,5 @@ def main():
 if __name__ == "__main__":
     # Windows consoles default to cp1252, which cannot print the Bangla in rule texts.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.path.insert(0, __import__("os").path.dirname(__file__))
+    sys.path.insert(0, os.path.dirname(__file__))
     sys.exit(main())
