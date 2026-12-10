@@ -1,0 +1,325 @@
+{
+ "night": "N03-out-of-order",
+ "path": "synthetic",
+ "waves": [
+  {
+   "kind": "ooo",
+   "order": [
+    4,
+    3
+   ]
+  },
+  {
+   "kind": "ooo",
+   "order": [
+    7,
+    6,
+    5
+   ]
+  }
+ ],
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 1,
+    "received_at": "2026-12-10T22:00:02+06:00",
+    "ts": "2026-12-10T22:00:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 5,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-203",
+       "customer_id": "C-203",
+       "balance": 80000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-SIM",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the customer's SIM was swapped 60 minutes ago or less, decline it as an account takeover, and don't check any further rules."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  },
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 2,
+    "received_at": "2026-12-10T22:10:02+06:00",
+    "ts": "2026-12-10T22:10:00+06:00",
+    "type": "LOGIN",
+    "customer": {
+     "id": "C-203",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "device_id": "D-203",
+    "geo": "Rajshahi",
+    "success": true
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  },
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 3,
+    "received_at": "2026-12-10T22:20:02+06:00",
+    "ts": "2026-12-10T22:20:00+06:00",
+    "type": "SIM_SWAP",
+    "customer": {
+     "id": "C-203",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    }
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "sent after seq 4 in the same wave; must be applied first (PS §2)",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 4,
+    "received_at": "2026-12-10T22:35:02+06:00",
+    "ts": "2026-12-10T22:35:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-203",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-203",
+    "amount": 25000,
+    "rail": "NPSB",
+    "device_id": "D-203",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER"
+    ],
+    "matched_rules": [
+     "R-SIM"
+    ],
+    "actions": [],
+    "balance_after": 80000,
+    "facts": {
+     "f.mins_since_sim_swap": 15
+    }
+   },
+   "why": "processed after seq 3: SIM swap 22:20 -> transfer 22:35 = 15 min <= 60 (RL §1.6 item 4)",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 5,
+    "received_at": "2026-12-10T23:30:02+06:00",
+    "ts": "2026-12-10T23:30:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-203",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-203",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-203",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 79000,
+    "facts": {
+     "f.mins_since_sim_swap": 70
+    }
+   },
+   "why": "arrives last but is processed first: 90-20 = 70 min > 60, approve",
+   "block": 1
+  },
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 6,
+    "received_at": "2026-12-10T23:31:02+06:00",
+    "ts": "2026-12-10T23:31:00+06:00",
+    "type": "SIM_SWAP",
+    "customer": {
+     "id": "C-203",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    }
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2",
+   "block": 1
+  },
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 7,
+    "received_at": "2026-12-10T23:40:02+06:00",
+    "ts": "2026-12-10T23:40:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-203",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-203",
+    "amount": 2000,
+    "rail": "NPSB",
+    "device_id": "D-203",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER"
+    ],
+    "matched_rules": [
+     "R-SIM"
+    ],
+    "actions": [],
+    "balance_after": 79000,
+    "facts": {
+     "f.mins_since_sim_swap": 9
+    }
+   },
+   "why": "after seq 5's debit and seq 6's swap: 100-91 = 9 min",
+   "block": 1
+  },
+  {
+   "event": {
+    "session_id": "S-OOO",
+    "seq": 8,
+    "received_at": "2026-12-10T23:50:02+06:00",
+    "ts": "2026-12-10T23:50:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  }
+ ]
+}

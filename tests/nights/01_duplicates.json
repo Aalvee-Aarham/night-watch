@@ -1,0 +1,562 @@
+{
+ "night": "N01-duplicates",
+ "path": "synthetic",
+ "waves": [],
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 1,
+    "received_at": "2026-12-10T22:00:02+06:00",
+    "ts": "2026-12-10T22:00:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 5,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-201",
+       "customer_id": "C-201",
+       "balance": 100000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-BIG",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the amount is 50000 Taka or more, decline it as an account takeover, and don't check any further rules."
+       },
+       {
+        "id": "R-NEW",
+        "priority": 20,
+        "enabled": true,
+        "text": "If it's a transfer to a payee the customer has never paid before, hold it for the analysts as a social engineering scam, and keep checking the rest."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2: SESSION_START gets the plain ACK"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 2,
+    "received_at": "2026-12-10T22:05:02+06:00",
+    "ts": "2026-12-10T22:05:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 60000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER"
+    ],
+    "matched_rules": [
+     "R-BIG"
+    ],
+    "actions": [],
+    "balance_after": 100000,
+    "facts": {
+     "counterparty.is_new": false
+    }
+   },
+   "why": "R-BIG matches 60000>=50000 and stops; DECLINE changes nothing (PS §10.1); facts carry is_new because an enabled rule reads it even though R-BIG stopped first (PS §8.2)"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 3,
+    "received_at": "2026-12-10T22:10:02+06:00",
+    "ts": "2026-12-10T22:10:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 10000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-900",
+     "bank": "Eastern Bank",
+     "name": "Payee X-900",
+     "first_seen": null
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-NEW"
+    ],
+    "actions": [],
+    "balance_after": 90000,
+    "facts": {
+     "counterparty.is_new": true
+    }
+   },
+   "why": "new payee: R-NEW matches; HOLD reserves 10000 -> 90000 (PS §10.1)"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 2,
+    "received_at": "2026-12-10T22:05:02+06:00",
+    "ts": "2026-12-10T22:05:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 60000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER"
+    ],
+    "matched_rules": [
+     "R-BIG"
+    ],
+    "actions": [],
+    "balance_after": 100000,
+    "facts": {
+     "counterparty.is_new": false
+    }
+   },
+   "why": "PS §6: duplicate repeats the first answer"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 4,
+    "received_at": "2026-12-10T22:15:02+06:00",
+    "ts": "2026-12-10T22:15:00+06:00",
+    "type": "RULES_UPDATE",
+    "rules": {
+     "version": "R-2",
+     "default": {
+      "decision": "APPROVE",
+      "reason": "NONE"
+     },
+     "rules": [
+      {
+       "id": "R-ALL",
+       "priority": 10,
+       "enabled": true,
+       "text": "If the amount is 1 Taka or more, decline it as mule activity, and don't check any further rules."
+      }
+     ]
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "RL §1.8: compiled ruleset gets ACK"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 3,
+    "received_at": "2026-12-10T22:10:02+06:00",
+    "ts": "2026-12-10T22:10:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 10000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-900",
+     "bank": "Eastern Bank",
+     "name": "Payee X-900",
+     "first_seen": null
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-NEW"
+    ],
+    "actions": [],
+    "balance_after": 90000,
+    "facts": {
+     "counterparty.is_new": true
+    }
+   },
+   "why": "PS §6: duplicate after a RULES_UPDATE still gets the first answer (old rules, old balance)"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 3,
+    "received_at": "2026-12-10T22:10:02+06:00",
+    "ts": "2026-12-10T22:10:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 10000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-900",
+     "bank": "Eastern Bank",
+     "name": "Payee X-900",
+     "first_seen": null
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-NEW"
+    ],
+    "actions": [],
+    "balance_after": 90000,
+    "facts": {
+     "counterparty.is_new": true
+    }
+   },
+   "why": "PS §6: third copy, same answer"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 2,
+    "received_at": "2026-12-10T22:05:02+06:00",
+    "ts": "2026-12-10T22:05:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 60000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "ACCOUNT_TAKEOVER"
+    ],
+    "matched_rules": [
+     "R-BIG"
+    ],
+    "actions": [],
+    "balance_after": 100000,
+    "facts": {
+     "counterparty.is_new": false
+    }
+   },
+   "why": "PS §6: third copy of seq 2"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 5,
+    "received_at": "2026-12-10T22:20:02+06:00",
+    "ts": "2026-12-10T22:20:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 5000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-ALL"
+    ],
+    "actions": [],
+    "balance_after": 90000,
+    "facts": {}
+   },
+   "why": "new rules apply to new events; duplicates above changed no money (balance still 90000)"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 1,
+    "received_at": "2026-12-10T22:00:02+06:00",
+    "ts": "2026-12-10T22:00:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 5,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-201",
+       "customer_id": "C-201",
+       "balance": 100000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-BIG",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the amount is 50000 Taka or more, decline it as an account takeover, and don't check any further rules."
+       },
+       {
+        "id": "R-NEW",
+        "priority": 20,
+        "enabled": true,
+        "text": "If it's a transfer to a payee the customer has never paid before, hold it for the analysts as a social engineering scam, and keep checking the rest."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §6: duplicate SESSION_START is answered like the first and resets nothing"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 6,
+    "received_at": "2026-12-10T22:25:02+06:00",
+    "ts": "2026-12-10T22:25:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-201",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-201",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-201",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-ALL"
+    ],
+    "actions": [],
+    "balance_after": 90000,
+    "facts": {}
+   },
+   "why": "the duplicate SESSION_START did not restore R-1 or the opening balance"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 7,
+    "received_at": "2026-12-10T22:30:02+06:00",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  },
+  {
+   "event": {
+    "session_id": "S-DUP",
+    "seq": 7,
+    "received_at": "2026-12-10T22:30:02+06:00",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §6: duplicate SESSION_END"
+  }
+ ]
+}

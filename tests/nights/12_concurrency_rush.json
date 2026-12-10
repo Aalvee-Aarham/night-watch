@@ -1,0 +1,1408 @@
+{
+ "night": "N12-concurrency-rush",
+ "path": "synthetic",
+ "waves": [
+  {
+   "kind": "ooo",
+   "order": [
+    22,
+    20,
+    15,
+    8,
+    3,
+    25,
+    21,
+    5,
+    19,
+    24,
+    7,
+    28,
+    4,
+    11,
+    12,
+    27,
+    9,
+    16,
+    30,
+    31,
+    26,
+    2,
+    14,
+    6,
+    13,
+    29,
+    18,
+    23,
+    10,
+    17
+   ]
+  }
+ ],
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 1,
+    "received_at": "2026-12-10T22:00:02+06:00",
+    "ts": "2026-12-10T22:00:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 5,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-270",
+       "customer_id": "C-270",
+       "balance": 100000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": []
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 2,
+    "received_at": "2026-12-10T22:10:04+06:00",
+    "ts": "2026-12-10T22:10:02+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 93000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 3,
+    "received_at": "2026-12-10T22:10:05+06:00",
+    "ts": "2026-12-10T22:10:03+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 86000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 4,
+    "received_at": "2026-12-10T22:10:06+06:00",
+    "ts": "2026-12-10T22:10:04+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 79000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 5,
+    "received_at": "2026-12-10T22:10:07+06:00",
+    "ts": "2026-12-10T22:10:05+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 72000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 6,
+    "received_at": "2026-12-10T22:10:08+06:00",
+    "ts": "2026-12-10T22:10:06+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 65000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 7,
+    "received_at": "2026-12-10T22:10:09+06:00",
+    "ts": "2026-12-10T22:10:07+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 58000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 8,
+    "received_at": "2026-12-10T22:10:10+06:00",
+    "ts": "2026-12-10T22:10:08+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 51000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 9,
+    "received_at": "2026-12-10T22:10:11+06:00",
+    "ts": "2026-12-10T22:10:09+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 44000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 10,
+    "received_at": "2026-12-10T22:10:12+06:00",
+    "ts": "2026-12-10T22:10:10+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 37000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 11,
+    "received_at": "2026-12-10T22:10:13+06:00",
+    "ts": "2026-12-10T22:10:11+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 30000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 12,
+    "received_at": "2026-12-10T22:10:14+06:00",
+    "ts": "2026-12-10T22:10:12+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 23000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 13,
+    "received_at": "2026-12-10T22:10:15+06:00",
+    "ts": "2026-12-10T22:10:13+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 16000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 14,
+    "received_at": "2026-12-10T22:10:16+06:00",
+    "ts": "2026-12-10T22:10:14+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 9000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 15,
+    "received_at": "2026-12-10T22:10:17+06:00",
+    "ts": "2026-12-10T22:10:15+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000,
+    "facts": {}
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 16,
+    "received_at": "2026-12-10T22:10:18+06:00",
+    "ts": "2026-12-10T22:10:16+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 17,
+    "received_at": "2026-12-10T22:10:19+06:00",
+    "ts": "2026-12-10T22:10:17+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 18,
+    "received_at": "2026-12-10T22:10:20+06:00",
+    "ts": "2026-12-10T22:10:18+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 19,
+    "received_at": "2026-12-10T22:10:21+06:00",
+    "ts": "2026-12-10T22:10:19+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 20,
+    "received_at": "2026-12-10T22:10:22+06:00",
+    "ts": "2026-12-10T22:10:20+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 21,
+    "received_at": "2026-12-10T22:10:23+06:00",
+    "ts": "2026-12-10T22:10:21+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 22,
+    "received_at": "2026-12-10T22:10:24+06:00",
+    "ts": "2026-12-10T22:10:22+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 23,
+    "received_at": "2026-12-10T22:10:25+06:00",
+    "ts": "2026-12-10T22:10:23+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 24,
+    "received_at": "2026-12-10T22:10:26+06:00",
+    "ts": "2026-12-10T22:10:24+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 25,
+    "received_at": "2026-12-10T22:10:27+06:00",
+    "ts": "2026-12-10T22:10:25+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 26,
+    "received_at": "2026-12-10T22:10:28+06:00",
+    "ts": "2026-12-10T22:10:26+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 27,
+    "received_at": "2026-12-10T22:10:29+06:00",
+    "ts": "2026-12-10T22:10:27+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 28,
+    "received_at": "2026-12-10T22:10:30+06:00",
+    "ts": "2026-12-10T22:10:28+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 29,
+    "received_at": "2026-12-10T22:10:31+06:00",
+    "ts": "2026-12-10T22:10:29+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 30,
+    "received_at": "2026-12-10T22:10:32+06:00",
+    "ts": "2026-12-10T22:10:30+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 31,
+    "received_at": "2026-12-10T22:10:33+06:00",
+    "ts": "2026-12-10T22:10:31+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-270",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-270",
+    "amount": 7000,
+    "rail": "NPSB",
+    "device_id": "D-270",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "ooo",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   },
+   "why": "PS §3 + §10.2: 30 concurrent same-account transfers equal sequential processing in seq order",
+   "block": 0
+  },
+  {
+   "event": {
+    "session_id": "S-RUSH",
+    "seq": 32,
+    "received_at": "2026-12-10T22:20:02+06:00",
+    "ts": "2026-12-10T22:20:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  }
+ ]
+}
