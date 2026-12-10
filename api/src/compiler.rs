@@ -270,7 +270,8 @@ fn same(a: &Compiled, b: &Compiled) -> bool {
     a == b
 }
 
-async fn ask_lane(i: usize, text: &str, deadline: Instant) -> Option<Compiled> {
+/// Some((answer, clean)): clean = passed every check; otherwise cleaned up after a failed repair.
+async fn ask_lane(i: usize, text: &str, deadline: Instant) -> Option<(Compiled, bool)> {
     let lane = lanes().get(i)?;
     let mut user = format!("Rule text:\n{text}\n\nReturn only the JSON object.");
     let t0 = Instant::now();
@@ -280,7 +281,7 @@ async fn ask_lane(i: usize, text: &str, deadline: Instant) -> Option<Compiled> {
         let e = match check(text, &r) {
             Ok((c, None)) => {
                 eprintln!("compile lane={} ok repair={repair} {}ms", lane.name, t0.elapsed().as_millis());
-                return Some(c);
+                return Some((c, true));
             }
             Ok((c, Some(e))) => {
                 usable = Some(c);
@@ -296,7 +297,7 @@ async fn ask_lane(i: usize, text: &str, deadline: Instant) -> Option<Compiled> {
             "Rule text:\n{text}\n\nYour previous answer was:\n{r}\n\nIt has a problem: {e}.\nRe-read the rule text and the keyword table, then return the corrected JSON object only."
         );
     }
-    usable
+    usable.map(|c| (c, false))
 }
 
 /// Ensemble: available lanes in priority order, asked in parallel pairs, until two answers agree.
@@ -307,8 +308,18 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(6500);
     let deadline = Instant::now() + Duration::from_millis(ms);
-    let order: Vec<usize> = (0..lanes().len()).filter(|&i| lanes()[i].available(deadline - Duration::from_millis(1500))).collect();
+    let mut order: Vec<usize> = (0..lanes().len()).filter(|&i| lanes()[i].available(deadline - Duration::from_millis(1500))).collect();
     let mut votes: Vec<(usize, Compiled)> = vec![];
+    // Paid primary lane alone first when it is free right now: a clean answer is accepted at once
+    // (~2 s); the free lanes only vote when it fails or its answer was flagged.
+    if lanes().first().is_some_and(|l| l.name == "azure" && l.available(Instant::now())) {
+        order.retain(|&i| i != 0);
+        match ask_lane(0, text, deadline).await {
+            Some((c, true)) => return Some(c),
+            Some((c, false)) => votes.push((0, c)),
+            None => {}
+        }
+    }
     for pair in order.chunks(2) {
         if Instant::now() + Duration::from_millis(900) >= deadline {
             break;
@@ -322,7 +333,7 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
         };
         let (ra, rb) = tokio::join!(a, b);
         for (i, r) in [(pair[0], ra), (pair.get(1).copied().unwrap_or(usize::MAX), rb)] {
-            if let Some(c) = r {
+            if let Some((c, _)) = r {
                 if votes.iter().any(|(_, v)| same(v, &c)) {
                     return Some(c);
                 }

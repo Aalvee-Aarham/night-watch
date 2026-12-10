@@ -2,7 +2,7 @@
 
 **Live:** https://hackapi-0575530484.azurewebsites.net (`GET /health`, `POST /decide`)
 **Stack:** Rust 1.100 · axum 0.8 · tokio. Deployed as a single static binary on Azure App Service (B1 Linux, Always On, Indonesia Central).
-**Rule compiler:** an ensemble of LLMs (Groq `gpt-oss-120b`, Google `gemini-3.5-flash`, with Groq `qwen3.8-27b` / `gemini-3.5-flash-lite` as tie-breakers), with deterministic checks and a persistent cache.
+**Rule compiler:** Azure OpenAI `gpt-4.1-mini` as the primary model, voting with free Groq/Gemini models (`gpt-oss-120b`, `gemini-3.x-flash`, `qwen3.8-27b`), plus deterministic checks with a one-shot repair round and a persistent cache.
 
 ---
 
@@ -55,19 +55,30 @@ Every stored reply is appended to `/home/nights/<session>.jsonl` (Azure's persis
 ## 3. The rule compiler (Facts 18 + Rule engine 14 + Taka 12 marks depend on it)
 1. **Prompt** (`api/src/prompt.txt`): the full keyword table, with each feature's window, key and whether the current event counts; every phrasing convention of RL §1.7 (boundaries, `neq` vs `not`, empty lists, type-named values, enums in plain words, outcome words); the three official examples.
 2. **Ensemble:**
-   - Two different model families run in parallel: Groq `gpt-oss-120b` and Gemini `3.5-flash`.
-   - Their answers are canonicalised: nested `all`/`any` flattened, single-child groups unwrapped, children sorted.
-   - If they agree, the answer is accepted. If they disagree or one fails, tie-breakers run (Qwen on Groq, then Gemini Flash-Lite, then Azure OpenAI if configured) until two answers agree.
-3. **Deterministic checks** reject an answer if:
+   - **Primary model:** Azure OpenAI `gpt-4.1-mini`, a paid deployment (GlobalStandard, 200K tokens/min, 200 requests/min).
+   - **Second voter:** a free model runs in parallel with it: Groq `gpt-oss-120b`, then the Gemini 3.x Flash family, then Qwen. There are 8 free lanes, and each rotates over a pool of keys.
+   - Answers are canonicalised: nested `all`/`any` flattened, single-child groups unwrapped, children sorted.
+   - If two answers agree, the answer is accepted. If they disagree, the next pair runs until the deadline, and then Azure's answer wins.
+   - While Azure is rate limited, the server waits for Azure's `retry-after` when the deadline allows, or the free lanes carry on alone.
+   - The Azure output cap is 1000 tokens, because Azure counts `max_tokens` against the per-minute budget up front.
+3. **Hard checks** reject an answer if:
    - its JSON shape or an operator is invalid;
    - the decision or reason is not an allowed enum;
    - it contains a number that does not appear in the text (a hallucination);
    - a double-quoted literal from the text is missing from it.
-4. **Unknown concepts** ("risk score", or a 50-minute window that doesn't exist) compile to `unknown.*` facts. These are always missing, as RL §1.6 item 5 requires. They are never approximated to the nearest keyword.
-5. **Cache and singleflight:** each unique text is compiled once, even under concurrent nights, and persisted to disk. Out-of-order `RULES_UPDATE`s are pre-compiled on arrival.
-6. **Never 422:** a rule that can't be compiled is skipped, retried in the background (2 s, 5 s, 15 s, 30 s), and picked up by the night the moment it compiles.
+4. **Soft checks + one repair round.** The model gets its own answer back with the exact problem when:
+   - a fact is not in the keyword table;
+   - a keyword's window is never mentioned in the text (a nearest-window guess);
+   - a number in the text is unused.
 
-Measured on 18 deliberately tricky texts: **18/18 correct**, the two main lanes agreed on 17, Qwen settled the 18th, and the p100 compile time was 3.7 s, under the 8 s limit. The full harness is in issue #2.
+   If the repair still fails, the answer is kept, and any wrong or unknown keyword becomes `unknown.*`, so a rule is never dropped over a soft issue. A unit test runs every hand-labelled corpus answer through the checks. All 233 pass unchanged, so the checks can't reject a correct answer.
+5. **Unknown concepts** ("risk score", or a 50-minute window that doesn't exist) compile to `unknown.*` facts. These are always missing, as RL §1.6 item 5 requires. They are never approximated to the nearest keyword.
+6. **Cache and singleflight:** each unique text is compiled once, even under concurrent nights, and persisted to disk. Out-of-order `RULES_UPDATE`s are pre-compiled on arrival.
+7. **Never 422:** a rule that can't be compiled is skipped, retried in the background (2 s, 5 s, 15 s, 30 s), and picked up by the night the moment it compiles.
+
+**Azure alone on the full 233-text corpus** (issue #2): 91.8% semantic accuracy before the soft checks. On the 49 hardest and sample lines, the soft checks with repair lifted it from 61% to 78%, with 0 compile failures.
+
+Earlier, on 18 deliberately tricky texts: **18/18 correct**, the two main lanes agreed on 17, Qwen settled the 18th, and the p100 compile time was 3.7 s, under the 8 s limit. The full harness is in issue #2.
 
 ## 4. Scoring plan vs. what we built
 
@@ -102,4 +113,4 @@ Every test above also passes against the live Azure URL (pass it with `--url` or
 
 ## 7. Known risks and decisions
 - **A1 (rule combining)**: when several rules match, the most severe decision wins (DECLINE > HOLD > APPROVE), and `reason_codes` lists the matched reasons in order, de-duplicated, with NONE dropped. The spec doesn't state this explicitly, and it's the only interpretation call that could move many checks. All interpretations are listed in `RULES.md`.
-- **Free LLM quotas during the 48-hour window:** Groq gives 8k tokens per minute per key, and only 6 of 37 Gemini keys can use 2.5-flash (we use 3.5-flash, which all keys can). The cache means each unique text costs about two calls in total. An Azure OpenAI lane (gpt-4.1-mini, 200K TPM quota available in japaneast) is wired in and only needs `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY` and `AZURE_OPENAI_DEPLOYMENT` set as app settings.
+- **Free LLM quotas during the 48-hour window:** Groq gives 8k tokens per minute per key, and only 6 of 37 Gemini keys can use 2.5-flash (we use 3.5-flash, which all keys can). The cache means each unique text costs about two calls in total. Azure OpenAI (gpt-4.1-mini in japaneast) is now the primary lane. Its hard ceiling is about 44 brand-new rule texts per minute: a 3.4k-token prompt plus the 1000-token cap, against 200K TPM. Azure for Students allows only one 200K pool, and the other allowed regions don't offer the model. The cache, the template reuse and the free lanes cover anything above that.
