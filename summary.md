@@ -32,7 +32,7 @@ Output is one PASS/FAIL line per night. Each failure shows `seq`, the delivery i
 - **Session ids:** every run maps each original `session_id` to a fresh random one. You can rerun against a live server, and the isolation night's two sessions stay separate.
 - **Latency:**
   - A request slower than 2 s fails (Part C).
-  - Gap waits, marked `min_latency_ms`, are allowed up to 8 s instead and are left out of p50/p99.
+  - Gap waits (marked `min_latency_ms`), SESSION_START and RULES_UPDATE are allowed up to 8 s instead, since rule compiling counts toward the 8 s limit (RL §1.8). They are left out of p50/p99.
   - The client timeout is 9 s, so a hung server shows up as a failure, not a hang.
 - **Extra delivery keys** beyond the Night 0 format:
   - `raw`: a literal body, used for broken JSON.

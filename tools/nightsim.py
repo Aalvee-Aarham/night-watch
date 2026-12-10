@@ -9,8 +9,9 @@ Night format = problem_set/Night_Watch_Night_0.json. Deliveries with "wave": "se
 waves, by index) or else in listed order, spread over at most --stagger-ms. Optional extra keys per delivery:
   raw              literal request body (string), sent instead of "event" (MALFORMED_JSON tests)
   delay_ms         sleep before sending it (before the whole block for ooo)
-  min_latency_ms   lower latency bound (gap-timeout waits); max_latency_ms then defaults to 8000
-  max_latency_ms   upper latency bound; default 2000 (issue #1 Part C: anything slower is a bug)
+  min_latency_ms   lower latency bound (gap-timeout waits)
+  max_latency_ms   upper latency bound; default 2000 (issue #1 Part C: anything slower is a bug), but 8000 for
+                   gap waits and SESSION_START / RULES_UPDATE (rule compiling counts toward 8 s, RL §1.8)
   why              spec citation; ignored here
 Compared: status, then error (error bodies) or decision, reason_codes, matched_rules, actions, balance_after
 (missing = null) and each expected facts key (missing = null). explanation is never compared. Values are
@@ -87,6 +88,12 @@ def send(url, tag, d, sidmap):
     return status, body, raw, ms
 
 
+def slow_ok(d):
+    """Gap waits and rule compiles (RL §1.8: compiling counts toward the 8 s) may take up to 8 s."""
+    ev = d.get("event") if isinstance(d.get("event"), dict) else {}
+    return "min_latency_ms" in d or ev.get("type") in ("SESSION_START", "RULES_UPDATE")
+
+
 def diff(d, status, body, raw, ms):
     out = []
     if status != d["status"]:
@@ -106,7 +113,7 @@ def diff(d, status, body, raw, ms):
             if canon(v) != canon(facts.get(k)):
                 out.append(("facts." + k, v, facts.get(k)))
     lo = d.get("min_latency_ms", 0)
-    hi = d.get("max_latency_ms", 8000 if "min_latency_ms" in d else 2000)
+    hi = d.get("max_latency_ms", 8000 if slow_ok(d) else 2000)
     if not lo <= ms <= hi:
         out.append(("latency_ms", f"{lo}..{hi}", round(ms)))
     return out
@@ -140,7 +147,7 @@ def run_night(url, path, night, stagger_ms):
         if i not in res:
             continue
         status, body, raw, ms = res[i]
-        if "min_latency_ms" not in d:  # gap waits are excluded from p50/p99
+        if not slow_ok(d):  # gap waits and compiles are excluded from p50/p99
             lat.append(ms)
         for field, e, g in diff(d, status, body, raw, ms):
             lines.append(f"  seq {seq_of(d)} (delivery {i}) {field}: expected {canon(e)} got {canon(g)}")

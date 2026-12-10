@@ -2,7 +2,7 @@
 
 ## Still blocking "Done when"
 1. **Night 0 can't pass against our service yet.** `/decide` doesn't exist: `api/src/routes.rs` still has only the template's `/health` and `/demo/*` routes. The harness and nights are ready, and nightsim reports every delivery as FAIL until the engine is built.
-2. **Rust isn't installed on this machine** (`cargo` is not on PATH, and `~/.cargo/bin` is missing), even though HANDOFF.md says Rust 1.100 is ready. `scripts/check.sh` can't run here.
+2. **Rust isn't installed on this machine**, even though HANDOFF.md says Rust 1.100 is ready. Checked: Git Bash PATH after `source scripts/env.sh`, PowerShell `Get-Command cargo, rustup`, `CARGO_HOME` and `RUSTUP_HOME` (unset), `%USERPROFILE%\.cargo\bin` (missing), and a search for `cargo.exe` to depth 4 on C:, D: and E:. `scripts/check.sh` can't run here.
 3. **No failures have been posted on GitHub issue #1** yet, because nothing ran against a real server. Post them once `/decide` exists.
 
 ## Problems in the issue text itself
