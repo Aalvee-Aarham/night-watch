@@ -217,3 +217,14 @@ Sources: Microsoft Learn, [Lock your Azure resources to protect your infrastruct
 | A1/A2 baseline on prod | Done (old build) | #6 comment |
 | **Deploy + A2 re-run + A3/A4 on prod** | **Waiting for the deployer** (needs `.deploy` + `az login`) | `tools/restart_test.sh <url> az webapp restart -g rg-hack -n hackapi-0575530484` |
 | docs/video_script.md, submission.md, freeze.md, README §8 | Done | PR |
+
+---
+
+## 9. Handoff from Arko (ArKooSaHaa), 2026-12-10 19:37 BST
+
+@Aalvee-Aarham: everything on my side of #6 is in this branch (PR #9). What's left needs your `.deploy` + `az`:
+1. Merge PR #9 and run `bash scripts/deploy-azure.sh` **before 21:15**. Put the deployed commit hash in `docs/submission.md`.
+2. Run the A2 loop (5×) and `tools/restart_test.sh` from the PR description; announce the restart on #6 first; post the output on #6.
+3. 21:45 form · 21:55 `scripts/freeze.sh` · after 22:00 make the repo public · no pushes until 14 Dec 22:00.
+
+— Arko
