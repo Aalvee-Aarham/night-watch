@@ -241,3 +241,20 @@ In run 1, 3 requests took over 2 s (N05 seq 2, N09 seq 13, T-ledger seq 4, all a
   - Changing any of them this late would be a guess and would need a redeploy close to the freeze.
 - **Not covered:** compile accuracy on unseen English rules (needs LLM quota; issues #2/#5 cover it) and the R1 restart path on prod (it can't be tested without restarting prod).
 - **Open question for the deployer:** nothing on GitHub records which commit prod runs. Confirm it is `e560b3e` before filling in the submission form.
+
+## 11. Deep research on edge-case strategies (prompt: "/deep-research" on the same edge-case request)
+**When:** 21:09–21:22 BST on 10 Dec. Four research tracks ran in parallel, and a report writer combined their notes. They read code and spec text, searched the web and GitHub, and stayed read-only: no installs, no LLM calls, no traffic to prod.
+
+- **Output:** `reports/Night Watch API edge case strategies.md`, plus four note files in `research_notes/Night Watch API edge case strategies/`:
+  - API techniques and probe catalogue;
+  - ordering, idempotency and ledger cases (O1–O14, I1–I14, L1–L27);
+  - rule-engine and LLM-compiler cases (E1–E33, L1–L13, P1–P6);
+  - spec-coverage audit.
+  
+  `_spec_*.txt` hold the statement PDFs as text, extracted with `pdftotext`.
+- **Verdict:** change nothing in prod. Transport, validation and ordering are already verified (§10). The remaining risk is in the rule engine and the facts: 20 cases the spec decides but no test of ours exercises (mixed-decision combining under A1, a non-APPROVE default, capacity shared across accounts, a lost or out-of-order RULES_UPDATE, Dhaka-midnight facts, NFC in `contains_any`, among others).
+- **Confirmed in code by the AI:** the 7.8 s timeout (`routes.rs:117`) starts only after the night lock and `drain()`. A request that waits on the lock during a RULES_UPDATE compile, then hits a 1.5 s gap, can exceed the grader's 8 s.
+  - Not fixed: it would need a deploy and a restart after the 21:30 cutoff.
+- **Checked against the spec:** a research note flagged RULES.md R15 (ACK instead of 422 on a compile failure) as a deviation. Rule Language §1.8 supports R15: the expected answer is always the ACK, and later events are graded against the correct rules.
+- **Unverified inference from the report:** a request that times out with a 503 stays queued and is applied later, while the spec says a timed-out event has no effect on money.
+- **Not done:** the 20 untested cases were not run, and live compile time was not measured. Both need LLM quota, and any fix they found could not ship before the freeze.
