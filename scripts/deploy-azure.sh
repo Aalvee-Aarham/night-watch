@@ -27,7 +27,7 @@ if [ -z "${LOCATION:-}" ]; then
   RT=$(az webapp list-runtimes --os-type linux -o tsv 2>/dev/null | tr -d '\r' | grep -E '^NODE:[0-9]+-lts$' | sort -V | tail -1 || true)
   az webapp create -g $RG -p $PLAN -n $APP --runtime "${RT:-NODE:24-lts}" -o none
   az webapp config appsettings set -g $RG -n $APP -o none --settings \
-    WEBSITES_PORT=8080 PORT=8080 SCM_DO_BUILD_DURING_DEPLOYMENT=false RULES_CACHE=/home/rules_cache.jsonl
+    WEBSITES_PORT=8080 PORT=8080 SCM_DO_BUILD_DURING_DEPLOYMENT=false RULES_CACHE=/home/rules_cache.jsonl NIGHTS_DIR=/home/nights
   # LLM keys from the local env file (never printed, never committed)
   val() { grep "^$1=" env | head -1 | cut -d= -f2- | tr -d '"\r'; }
   az webapp config appsettings set -g $RG -n $APP -o none --settings \

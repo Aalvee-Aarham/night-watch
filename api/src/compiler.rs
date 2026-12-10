@@ -55,6 +55,11 @@ fn cache() -> &'static Cache {
     })
 }
 
+/// Cache lookup only (no LLM): lets a night pick up a rule that compiled after its ruleset arrived.
+pub fn cached(text: &str) -> Option<Compiled> {
+    cache().done.lock().get(text).cloned()
+}
+
 pub fn cached_count() -> usize {
     cache().done.lock().len()
 }
@@ -296,7 +301,19 @@ pub async fn compile_ruleset(rs: &Value) -> Ruleset {
             id: r["id"].as_str().unwrap_or("").into(),
             priority: r["priority"].as_i64().unwrap_or(0),
             enabled: r["enabled"].as_bool().unwrap_or(true),
+            text: r["text"].as_str().unwrap_or("").into(),
             c,
+        });
+    }
+    for r in out.rules.iter().filter(|r| r.c.is_none() && r.enabled) {
+        let t = r.text.clone();
+        tokio::spawn(async move {
+            for wait in [2u64, 5, 15, 30] {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                if compile_text(&t).await.is_some() {
+                    return;
+                }
+            }
         });
     }
     out.rules

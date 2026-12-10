@@ -43,10 +43,13 @@ def diff(exp_status, exp, got_status, got):
     return out
 
 
-def run(url, path):
+def run(url, path, sid=None, part=None):
     night = json.load(open(path, encoding="utf-8"))
-    sid = f"T-{uuid.uuid4().hex[:8]}"
+    sid = sid or f"T-{uuid.uuid4().hex[:8]}"
     dels = night["deliveries"]
+    if part:
+        a, b = map(int, part.split(":"))
+        dels = dels[a:b]
     blocks = {}
     for i, d in enumerate(dels):
         d["event"]["session_id"] = sid
@@ -90,7 +93,9 @@ def run(url, path):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:18080")
+    ap.add_argument("--sid")
+    ap.add_argument("--part", help="delivery slice a:b")
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
-    ok = all([run(a.url.replace("localhost", "127.0.0.1"), f) for f in a.files])
+    ok = all([run(a.url.replace("localhost", "127.0.0.1"), f, a.sid, a.part) for f in a.files])
     sys.exit(0 if ok else 1)

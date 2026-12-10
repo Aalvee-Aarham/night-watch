@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 mod compiler;
 mod engine;
 mod error;

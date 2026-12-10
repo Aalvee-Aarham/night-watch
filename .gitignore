@@ -12,3 +12,4 @@ server.log
 rules_cache.jsonl
 probe*.out
 deploy.log
+nights_journal/

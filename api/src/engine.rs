@@ -25,7 +25,8 @@ pub struct Rule {
     pub id: String,
     pub priority: i64,
     pub enabled: bool,
-    pub c: Option<Compiled>, // None = could not compile: never matches
+    pub text: String,
+    pub c: Option<Compiled>, // None = not compiled (yet): never matches; retried in the background
 }
 
 #[derive(Clone, Debug)]

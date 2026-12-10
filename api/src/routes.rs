@@ -66,8 +66,13 @@ async fn decide(body: Bytes) -> Response {
     if ev.ty == "SESSION_START" {
         return session_start(ev, key).await;
     }
-    let Some(shared) = NIGHTS.lock().get(&ev.session).cloned() else {
-        return fail(400, "UNKNOWN_SESSION");
+    let found = NIGHTS.lock().get(&ev.session).cloned();
+    let shared = match found {
+        Some(s) => s,
+        None => match restore(&ev.session).await {
+            Some(s) => s,
+            None => return fail(400, "UNKNOWN_SESSION"),
+        },
     };
     let seq = ev.seq;
     let rx = {
@@ -131,6 +136,7 @@ async fn session_start(ev: Ev, key: Value) -> Response {
     if let Some(mut n) = fresh {
         n.rules = compiler::compile_ruleset(&ev.raw["config"]["rules"]).await;
         let reply: Reply = (200, crate::night::ack());
+        journal(&n.sid, &ev.raw, &reply);
         n.done.insert(ev.seq, (key, reply.clone()));
         n.started(ev);
         drain(&mut n).await;
@@ -152,7 +158,9 @@ async fn drain(n: &mut Night) {
             if ev.ty == "RULES_UPDATE" {
                 n.rules = compiler::compile_ruleset(&ev.raw["rules"]).await;
             }
+            let raw = ev.raw.clone();
             let reply = n.process(ev);
+            journal(&n.sid, &raw, &reply);
             n.done.insert(next, (key, reply.clone()));
             for t in tx {
                 let _ = t.send(reply.clone());
@@ -198,4 +206,61 @@ async fn debug_compile(body: Bytes) -> Response {
         Some(c) => Json(json!({"when": c.when, "then": {"decision": c.decision, "reason": c.reason, "freeze": c.freeze}, "stop": c.stop})).into_response(),
         None => fail(422, "COMPILATION_FAILED"),
     }
+}
+
+// ---------- journal: rebuild nights after a process restart ----------
+
+fn journal_path(sid: &str) -> std::path::PathBuf {
+    let dir = std::env::var("NIGHTS_DIR").unwrap_or_else(|_| "nights_journal".into());
+    let safe: String = sid
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(80)
+        .collect();
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in sid.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    std::path::Path::new(&dir).join(format!("{safe}-{h:016x}.jsonl"))
+}
+
+fn journal(sid: &str, raw: &Value, reply: &Reply) {
+    use std::io::Write;
+    let p = journal_path(sid);
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = writeln!(f, "{}", json!({"raw": raw, "status": reply.0, "body": reply.1}));
+    }
+}
+
+/// Replay a journaled night (stored replies are reused verbatim; state is recomputed in seq order).
+async fn restore(sid: &str) -> Option<Shared> {
+    let text = std::fs::read_to_string(journal_path(sid)).ok()?;
+    let mut lines = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
+    let first = lines.next()?;
+    let ev = validate(first["raw"].clone()).ok()?;
+    if ev.ty != "SESSION_START" || ev.session != sid {
+        return None;
+    }
+    let mut n = Night::new(&ev);
+    n.rules = compiler::compile_ruleset(&ev.raw["config"]["rules"]).await;
+    let reply = |v: &Value| -> Reply { (v["status"].as_u64().unwrap_or(200) as u16, v["body"].clone()) };
+    n.done.insert(ev.seq, (payload_key(&ev.raw), reply(&first)));
+    n.started(ev);
+    for l in lines {
+        let Ok(ev) = validate(l["raw"].clone()) else { continue };
+        let seq = ev.seq;
+        let key = payload_key(&ev.raw);
+        if ev.ty == "RULES_UPDATE" {
+            n.rules = compiler::compile_ruleset(&ev.raw["rules"]).await;
+        }
+        n.process(ev);
+        n.done.insert(seq, (key, reply(&l)));
+        n.next_seq = seq + 1;
+    }
+    eprintln!("restored night {sid} up to seq {}", n.next_seq - 1);
+    let mut m = NIGHTS.lock();
+    Some(m.entry(sid.to_string()).or_insert_with(|| Arc::new(Mutex::new(n))).clone())
 }
