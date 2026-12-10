@@ -1,281 +1,142 @@
-//! LLM gateway: cache -> coalesce identical in-flight prompts -> concurrency cap -> provider chain -> hard deadline.
-//! Env:
-//!   LLM_PROVIDERS   "base_url|KEY_ENV_NAME|model,..." OpenAI-compatible, tried in order. e.g.
-//!                   https://api.groq.com/openai/v1|GROQ_API_KEY|openai/gpt-oss-20b,
-//!                   https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEY|gemini-3.1-flash-lite
-//!   LLM_MODE        live (default) | record (live + append to cache file) | replay (cache only, never network)
-//!   LLM_CACHE_FILE  llm_cache.jsonl, preloaded at startup in every mode (ship it to pre-warm prod)
-//!   LLM_DEADLINE_MS 6000   LLM_CONCURRENCY 8   LLM_MAX_TOKENS 300
-//! Every caller MUST handle Err with a deterministic, schema-valid fallback: an LLM failure is never a 5xx.
-#![allow(dead_code)]
-
+//! Minimal OpenAI-compatible client with "lanes" (one model + a pool of rotated keys).
+//! Env LLM_LANES = "name|base_url|KEYS_ENV|model|extra_json;..."  (KEYS_ENV holds comma-separated keys)
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::{
-    collections::HashMap,
-    io::Write,
-    sync::{
-        atomic::{AtomicU64, Ordering::Relaxed},
-        Arc, OnceLock,
-    },
-    time::{Duration, Instant},
-};
-use tokio::sync::{OnceCell, Semaphore};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum LlmError {
-    Miss,
-    Timeout,
-    Failed,
-}
-
-#[derive(PartialEq)]
-enum Mode {
-    Live,
-    Record,
-    Replay,
-}
-
-struct Provider {
+pub struct Lane {
+    pub name: String,
     url: String,
-    key: String,
-    model: String,
-    cool_until_ms: AtomicU64, // circuit breaker: skip this provider until then
+    keys: Vec<String>,
+    pub model: String,
+    extra: Value,
+    rr: AtomicUsize,
+    cool: Mutex<HashMap<usize, Instant>>,
 }
 
-type Flight = Arc<OnceCell<Result<String, LlmError>>>;
+const DEFAULT_LANES: &str = "groq|https://api.groq.com/openai/v1|GROQ_API_KEYS|openai/gpt-oss-120b|{\"reasoning_effort\":\"medium\"};\
+gemini|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-2.5-flash|{\"reasoning_effort\":\"low\"};\
+groq2|https://api.groq.com/openai/v1|GROQ_API_KEYS|llama-3.3-70b-versatile|{}";
 
-pub struct Llm {
-    mode: Mode,
-    providers: Vec<Provider>,
-    cache: Mutex<HashMap<String, String>>,
-    inflight: Mutex<HashMap<String, Flight>>,
-    sem: Semaphore,
-    http: reqwest::Client,
-    deadline: Duration,
-    max_tokens: u64,
-    file: String,
-    t0: Instant,
+fn http() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| reqwest::Client::builder().build().expect("http"))
 }
 
-static LLM: OnceLock<Llm> = OnceLock::new();
-
-/// Global instance, built from env on first use. Call once in main to fail fast and preload the cache.
-pub fn llm() -> &'static Llm {
-    LLM.get_or_init(Llm::from_env)
-}
-
-fn env(k: &str, d: &str) -> String {
-    std::env::var(k).unwrap_or_else(|_| d.to_string())
-}
-
-/// FNV-1a: stable across Rust versions, so recorded cache files stay valid.
-fn key(system: &str, user: &str) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in system.trim().bytes().chain([0]).chain(user.trim().bytes()) {
-        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
-    }
-    format!("{h:016x}")
-}
-
-impl Llm {
-    pub fn from_env() -> Self {
-        let mode = match env("LLM_MODE", "live").as_str() {
-            "replay" => Mode::Replay,
-            "record" => Mode::Record,
-            _ => Mode::Live,
-        };
-        let providers = env("LLM_PROVIDERS", "")
-            .split(',')
+pub fn lanes() -> &'static Vec<Lane> {
+    static L: OnceLock<Vec<Lane>> = OnceLock::new();
+    L.get_or_init(|| {
+        let spec = std::env::var("LLM_LANES").unwrap_or_else(|_| DEFAULT_LANES.into());
+        let mut v: Vec<Lane> = spec
+            .split(';')
             .filter_map(|s| {
-                let mut p = s.trim().split('|');
-                let (url, key_env, model) = (p.next()?, p.next()?, p.next()?);
-                let key = std::env::var(key_env).ok().filter(|k| !k.is_empty())?;
-                Some(Provider {
-                    url: format!("{}/chat/completions", url.trim_end_matches('/')),
-                    key,
-                    model: model.into(),
-                    cool_until_ms: AtomicU64::new(0),
+                let p: Vec<&str> = s.trim().splitn(5, '|').collect();
+                if p.len() < 4 {
+                    return None;
+                }
+                let keys: Vec<String> = std::env::var(p[2])
+                    .unwrap_or_default()
+                    .split(',')
+                    .map(|k| k.trim_matches(|c: char| c == '"' || c == '[' || c == ']' || c == '\'' || c.is_whitespace()).to_string())
+                    .filter(|k| !k.is_empty())
+                    .collect();
+                if keys.is_empty() {
+                    return None;
+                }
+                Some(Lane {
+                    name: p[0].into(),
+                    url: format!("{}/chat/completions", p[1].trim_end_matches('/')),
+                    keys,
+                    model: p[3].into(),
+                    extra: p.get(4).and_then(|e| serde_json::from_str(e).ok()).unwrap_or(json!({})),
+                    rr: AtomicUsize::new(0),
+                    cool: Mutex::default(),
                 })
             })
             .collect();
-        let file = env("LLM_CACHE_FILE", "llm_cache.jsonl");
-        let cache: HashMap<String, String> = std::fs::read_to_string(&file)
-            .map(|t| {
-                t.lines()
-                    .filter_map(|l| {
-                        let v: Value = serde_json::from_str(l).ok()?;
-                        Some((v["k"].as_str()?.to_string(), v["v"].as_str()?.to_string()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let deadline =
-            Duration::from_millis(env("LLM_DEADLINE_MS", "6000").parse().unwrap_or(6000));
-        Llm {
-            mode,
-            providers,
-            cache: Mutex::new(cache),
-            inflight: Mutex::default(),
-            sem: Semaphore::new(env("LLM_CONCURRENCY", "8").parse().unwrap_or(8)),
-            http: reqwest::Client::builder()
-                .timeout(deadline / 2) // per provider, so a second provider still fits in the deadline
-                .build()
-                .expect("http client"),
-            deadline,
-            max_tokens: env("LLM_MAX_TOKENS", "300").parse().unwrap_or(300),
-            file,
-            t0: Instant::now(),
+        // Azure OpenAI (final backstop) if configured.
+        if let (Ok(ep), Ok(key)) = (std::env::var("AZURE_OPENAI_ENDPOINT"), std::env::var("AZURE_OPENAI_KEY")) {
+            v.push(Lane {
+                name: "azure".into(),
+                url: format!("{}/openai/v1/chat/completions", ep.trim_end_matches('/')),
+                keys: vec![key],
+                model: std::env::var("AZURE_OPENAI_DEPLOYMENT").unwrap_or_else(|_| "mini".into()),
+                extra: json!({}),
+                rr: AtomicUsize::new(0),
+                cool: Mutex::default(),
+            });
         }
-    }
+        v
+    })
+}
 
-    pub fn ready(&self) -> (usize, usize) {
-        (self.providers.len(), self.cache.lock().len())
-    }
-
-    pub async fn ask(&self, system: &str, user: &str) -> Result<String, LlmError> {
-        let k = key(system, user);
-        if let Some(v) = self.cache.lock().get(&k) {
-            return Ok(v.clone());
-        }
-        if self.mode == Mode::Replay {
-            return Err(LlmError::Miss);
-        }
-        let flight = self.inflight.lock().entry(k.clone()).or_default().clone();
-        let r = tokio::time::timeout(
-            self.deadline,
-            flight.get_or_init(|| self.call(&k, system, user)),
-        )
-        .await
-        .map_err(|_| LlmError::Timeout)
-        .and_then(|r| r.clone());
-        self.inflight.lock().remove(&k);
-        r
-    }
-
-    async fn call(&self, k: &str, system: &str, user: &str) -> Result<String, LlmError> {
-        let _permit = self.sem.acquire().await.map_err(|_| LlmError::Failed)?;
-        for p in &self.providers {
-            let now = self.t0.elapsed().as_millis() as u64;
-            if p.cool_until_ms.load(Relaxed) > now {
-                continue;
+impl Lane {
+    /// Up to 3 attempts on different keys before `deadline`. None on failure.
+    pub async fn ask(&self, system: &str, user: &str, deadline: Instant) -> Option<String> {
+        for _ in 0..3 {
+            let now = Instant::now();
+            if now + Duration::from_millis(300) >= deadline {
+                return None;
             }
-            let body = json!({
-                "model": p.model, "temperature": 0, "max_tokens": self.max_tokens,
+            let n = self.keys.len();
+            let mut idx = None;
+            for _ in 0..n {
+                let i = self.rr.fetch_add(1, Relaxed) % n;
+                if self.cool.lock().get(&i).is_none_or(|t| *t <= now) {
+                    idx = Some(i);
+                    break;
+                }
+            }
+            let i = idx?;
+            let mut body = json!({
+                "model": self.model, "temperature": 0, "max_tokens": 6000,
+                "response_format": {"type": "json_object"},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]
             });
-            let res = self
-                .http
-                .post(&p.url)
-                .bearer_auth(&p.key)
-                .header("api-key", &p.key) // Azure OpenAI's auth header; others ignore it
+            if let (Some(b), Some(e)) = (body.as_object_mut(), self.extra.as_object()) {
+                for (k, v) in e {
+                    b.insert(k.clone(), v.clone());
+                }
+            }
+            let res = http()
+                .post(&self.url)
+                .bearer_auth(&self.keys[i])
+                .header("api-key", &self.keys[i])
+                .timeout(deadline - now)
                 .json(&body)
                 .send()
                 .await;
-            let cool_secs = match res {
+            let cool = match res {
                 Ok(r) if r.status().is_success() => {
-                    let text = r.json::<Value>().await.ok().and_then(|v| {
-                        v["choices"][0]["message"]["content"]
-                            .as_str()
-                            .map(str::to_owned)
-                    });
-                    match text {
-                        Some(t) => {
-                            self.store(k, &t);
-                            return Ok(t);
-                        }
-                        None => 5,
+                    if let Some(t) = r.json::<Value>().await.ok().and_then(|v| {
+                        v["choices"][0]["message"]["content"].as_str().map(str::to_owned)
+                    }) {
+                        return Some(t);
                     }
+                    5
                 }
-                Ok(r) if r.status() == 429 => r
-                    .headers()
-                    .get("retry-after")
-                    .and_then(|h| h.to_str().ok()?.parse().ok())
-                    .unwrap_or(30)
-                    .min(120),
-                _ => 5,
+                Ok(r) => {
+                    let st = r.status().as_u16();
+                    let txt = r.text().await.unwrap_or_default();
+                    eprintln!("llm {} key#{i} HTTP {st}: {}", self.name, txt.chars().take(200).collect::<String>());
+                    if st == 429 { 60 } else { 5 }
+                }
+                Err(e) => {
+                    eprintln!("llm {} key#{i} error: {e}", self.name);
+                    5
+                }
             };
-            p.cool_until_ms.store(now + cool_secs * 1000, Relaxed);
+            self.cool.lock().insert(i, Instant::now() + Duration::from_secs(cool));
         }
-        Err(LlmError::Failed)
-    }
-
-    fn store(&self, k: &str, v: &str) {
-        let mut c = self.cache.lock();
-        if c.len() >= 20_000 {
-            c.clear(); // ponytail: crude eviction; use an LRU if prompts are mostly unique
-        }
-        c.insert(k.into(), v.into());
-        drop(c);
-        if self.mode == Mode::Record {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.file)
-            {
-                let _ = writeln!(f, "{}", json!({"k": k, "v": v}));
-            }
-        }
+        None
     }
 }
 
-/// Models wrap JSON in prose or ``` fences: take the outermost {...} or [...].
+/// Models sometimes wrap JSON in prose or fences: take the outermost {...}.
 pub fn extract_json(s: &str) -> Option<Value> {
-    let (a, b) = (s.find(['{', '['])?, s.rfind(['}', ']'])?);
+    let (a, b) = (s.find('{')?, s.rfind('}')?);
     serde_json::from_str(s.get(a..=b)?).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{http::StatusCode, routing::post, Json, Router};
-    use std::sync::atomic::AtomicUsize;
-
-    static HITS: AtomicUsize = AtomicUsize::new(0);
-
-    async fn serve(app: Router) -> String {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", l.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-        url
-    }
-
-    #[tokio::test]
-    async fn fallback_coalesce_cache() {
-        let bad = Router::new().route(
-            "/chat/completions",
-            post(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
-        );
-        let good = Router::new().route(
-            "/chat/completions",
-            post(|| async {
-                HITS.fetch_add(1, Relaxed);
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                Json(json!({"choices": [{"message": {"content": "```json\n{\"ok\": 1}\n```"}}]}))
-            }),
-        );
-        std::env::set_var("T_KEY", "k");
-        std::env::set_var(
-            "LLM_PROVIDERS",
-            format!("{}|T_KEY|m,{}|T_KEY|m", serve(bad).await, serve(good).await),
-        );
-        std::env::set_var("LLM_CACHE_FILE", "target/no-such-cache.jsonl");
-        let llm = Arc::new(Llm::from_env());
-
-        // 20 identical concurrent prompts: bad provider fails, good one answers, exactly ONE upstream call.
-        let hs: Vec<_> = (0..20)
-            .map(|_| {
-                let l = llm.clone();
-                tokio::spawn(async move { l.ask("sys", "hi").await })
-            })
-            .collect();
-        for h in hs {
-            let out = h.await.unwrap().unwrap();
-            assert_eq!(extract_json(&out), Some(json!({"ok": 1})));
-        }
-        assert_eq!(HITS.load(Relaxed), 1);
-        llm.ask("sys", "hi").await.unwrap(); // cache hit
-        assert_eq!(HITS.load(Relaxed), 1);
-        assert_eq!(extract_json("no json"), None);
-    }
 }

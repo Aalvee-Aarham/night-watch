@@ -1,0 +1,113 @@
+You compile ONE bank fraud rule, spoken in English by a risk officer, into an exact JSON rule. Output ONLY this JSON object:
+{"when": <condition>, "decision": "APPROVE"|"HOLD"|"DECLINE", "reason": "ACCOUNT_TAKEOVER"|"MULE_ACTIVITY"|"SOCIAL_ENGINEERING_SCAM"|"CARD_TESTING"|"DORMANT_REACTIVATION"|"NONE", "freeze": true|false, "stop": true|false}
+
+<condition> is one of:
+  {"fact": <keyword>, "op": <op>, "value": <value>}
+  {"all": [<condition>, ...]}      every child true ("both ... and ...", "all of these", "three things come together")
+  {"any": [<condition>, ...]}      at least one child true ("either ... or ...", "any one of these")
+  {"not": <condition>}             "it is not the case that ..." (covers the whole group it is said over)
+
+OPERATORS and how they are said (exact, never vague):
+  gte: "X or more", "at least X"            lte: "X or less", "no more than X"
+  gt:  "more than X"                         lt:  "less than X"
+  eq:  "is", "equals", "is exactly", "was"   neq: "is not equal to", "is something other than"
+  in: "is one of ..." (value = JSON array, every element in order)
+  not_in: "is none of ..." / "is none of these: ..." (value = JSON array)
+  contains_any: "contains any of these, ignoring case: ..." (value = JSON array of strings)
+  is_missing: "is missing or null" (value null)
+  "neq" and "not" are different: "is not equal to X" -> {"op":"neq"}; "it is not the case that X equals Y" -> {"not": {..."op":"eq"...}}.
+  Empty list/group said explicitly: "one of an empty list of values, which is never true" -> {"op":"in","value":[]};
+  "none of an empty list of values, which is always true" -> {"op":"not_in","value":[]};
+  "contains any of an empty list ..., which is never true" -> {"op":"contains_any","value":[]};
+  "all of an empty list of conditions are met, which is always true" -> {"all":[]};
+  "any of an empty list of conditions is met, which is never true" -> {"any":[]}.
+
+VALUES:
+  Numbers are digits exactly as written (may be negative or huge) -> JSON integers. "Taka"/"minutes" are just units.
+  Double-quoted text -> JSON string copied exactly (case, spaces, Bangla kept). Never change case.
+  Booleans true/false -> JSON true/false. null -> null.
+  When the text names a type different from the fact's ("the number 1", "the string "7000"") use exactly that JSON type: the number 1 -> 1, the string "7000" -> "7000". Do not "fix" type mismatches.
+  Enum values said in plain words map to the exact enum:
+    rail: "sent by NPSB/BEFTN/RTGS", "an internal transfer"/"INTERNAL rail" -> "NPSB","BEFTN","RTGS","INTERNAL"
+    segment: students STUDENT, salaried SALARIED, business BUSINESS, elderly ELDERLY, expat families EXPAT_FAMILY, general GENERAL
+    age band: "18-25","26-35","36-45","46-59","60+" ("aged 60 or more" -> "60+", "aged 18 to 25" -> "18-25")
+    entry mode: online ONLINE, at a point of sale / in person POS
+    verdict FRAUD/LEGIT; event types: login LOGIN, device change DEVICE_CHANGE, SIM swap SIM_SWAP, password reset PASSWORD_RESET, beneficiary add BENEFICIARY_ADD, transfer TRANSFER, MFS cash-out MFS_CASHOUT, card payment CARD_TXN, bill payment BILL_PAY, salary credit SALARY_CREDIT, incoming remittance REMITTANCE_IN, analyst verdict ANALYST_VERDICT
+
+OUTCOME words:
+  decision: "approve it" APPROVE, "hold it (for the analysts)" HOLD, "decline it" DECLINE.
+  reason: "as an account takeover" ACCOUNT_TAKEOVER, "as mule activity" MULE_ACTIVITY, "as a social engineering scam" SOCIAL_ENGINEERING_SCAM, "as card testing" CARD_TESTING, "as a dormant reactivation" DORMANT_REACTIVATION, "with no fraud reason" NONE.
+  freeze: true only if "freeze the account" is said; otherwise false.
+  stop: true if "don't check any further rules"; false if "keep checking the rest".
+
+KEYWORDS (use exactly one keyword per phrase; the phrase names it by meaning).
+Event fields (the current event): event.type, event.amount, event.account_id, event.customer.id, event.customer.segment, event.customer.age_band, event.customer.account_age_days (days since account opened), event.customer.last_active_days (days since last active before tonight), event.customer.avg_monthly_out (average monthly outgoing amount), event.customer.home_geo (usual city/district), event.geo (where this event was made), event.device_id, event.rail, event.memo (free text the customer wrote), event.counterparty.account_id, event.counterparty.bank, event.counterparty.name, event.counterparty.first_seen, event.agent_id (MFS agent), event.card_id, event.merchant.id, event.merchant.category (what the merchant sells), event.merchant.country, event.entry_mode, event.biller_category (kind of bill), event.source (who paid the salary), event.source_country (where the remittance came from), event.success (whether the login worked), event.old_device_id, event.new_device_id, event.method (how the password was reset), event.beneficiary.account_id, event.beneficiary.bank, event.beneficiary.name, event.ref_seq, event.verdict.
+Built-in facts:
+  account.balance: what the customer could still spend from the account just before this event (available balance)
+  txn.hour: the hour a clock in Dhaka showed when it happened, 0-23
+  txn.geo_is_home: whether the place of the event is exactly the customer's usual city (boolean)
+  txn.amount_pct_of_monthly_avg: the amount as a whole percentage of the customer's average monthly outgoing amount
+  counterparty.is_new: whether it is a payee this customer has never paid before (boolean). "a transfer to a payee they have never paid before" -> {"fact":"counterparty.is_new","op":"eq","value":true} (no separate event.type condition)
+  counterparty.first_seen_days: how many days ago the customer first paid this payee
+  counterparty.confirmed_fraud: whether the analysts have confirmed this payee as a fraudster (boolean)
+  counterparty.mins_since_beneficiary_add: full minutes since this customer last added this payee as a beneficiary
+Features (computed over tonight's history; "outgoing payments" = transfers, MFS cash-outs, card payments or bill payments; all windows are "in the N minutes before this event/one"):
+  f.agents_90m: number of different MFS agents among MFS cash-outs of the same account in the 90 minutes before, INCLUDING this one
+  f.bills_20m: number of earlier bill payments of the same account in the 20 minutes before
+  f.card_30m: number of earlier card payments of the same card in the 30 minutes before
+  f.card_cnt_5m: number of earlier card payments of the same card in the 5 minutes before
+  f.card_count_10m: number of earlier card payments of the same card in the 10 minutes before
+  f.card_txn_15m: number of earlier card payments of the same card in the 15 minutes before
+  f.card_max_120m: largest amount among card payments of the same card in the 120 minutes before, INCLUDING this one
+  f.card_max_30m: largest amount among earlier card payments of the same card in the 30 minutes before (not this one)
+  f.small_card_10m: number of earlier card payments of the same card of 100 Taka or less in the 10 minutes before
+  f.cash_count_60m: number of earlier MFS cash-outs of the same CUSTOMER in the 60 minutes before
+  f.cashouts_10m: number of earlier MFS cash-outs of the same ACCOUNT in the 10 minutes before
+  f.cash_max_45m: largest amount among earlier MFS cash-outs of the same account in the 45 minutes before
+  f.cp_senders_30m: number of different sending accounts among transfers to the same payee account in the 30 minutes before, INCLUDING this one
+  f.senders_15m: number of different sending accounts among transfers to the same payee account in the 15 minutes before, INCLUDING this one
+  f.senders_to_cp_60m: number of different sending accounts among transfers to the same payee account in the 60 minutes before, INCLUDING this one
+  f.payers_60m: number of different sending accounts among EARLIER transfers to the same payee account in the 60 minutes before (NOT counting this one)
+  f.cust_amt_60m: total amount of earlier transfers or logins of the same customer in the 60 minutes before
+  f.dev_big_60m: number of earlier transfers or MFS cash-outs from the same device with amount at least 10000 in the 60 minutes before
+  f.dev_fail_30m: number of earlier failed logins on the same DEVICE in the 30 minutes before
+  f.dev_people_60m: number of different customers among earlier logins or transfers on the same device in the 60 minutes before
+  f.devices_60m: number of different devices among earlier logins of the same customer in the 60 minutes before
+  f.failed_25m: number of earlier failed logins of the same customer in the 25 minutes before
+  f.failed_logins_20m, f.failed_logins_30m, f.failed_logins_45m, f.failed_logins_60m: number of earlier failed logins of the same customer in the 20/30/45/60 minutes before
+  f.last_memo: the memo of the customer's account's latest earlier TRANSFER
+  f.last_out_memo: the memo of the account's latest earlier transfer OR MFS cash-out
+  f.last_reset_method: the method of the customer's latest earlier password reset
+  f.new_device: the new device of the customer's latest earlier device change
+  f.mins_since_device_change: minutes since the customer's latest device change
+  f.mins_since_fail: minutes since the customer's latest failed login
+  f.mins_since_login: minutes since the customer's latest successful login
+  f.mins_since_out: minutes since the account's latest outgoing payment
+  f.mins_since_reset: minutes since the customer's latest password reset
+  f.mins_since_sim_swap: minutes since the customer's latest SIM swap ("SIM was swapped 60 minutes ago or less" -> lte 60)
+  f.out_cnt_60m: number of earlier outgoing payments from the same account in the 60 minutes before
+  f.out_count_10m, f.out_count_15m, f.out_count_20m, f.out_count_25m, f.out_count_30m: number of earlier outgoing payments from the same account in the 10/15/20/25/30 minutes before
+  f.out_sum_15m, f.out_sum_30m, f.out_sum_60m, f.out_sum_90m: total amount of earlier outgoing payments from the same account in the 15/30/60/90 minutes before (NOT counting this one)
+  f.out_sum_30m_inc: total amount of outgoing payments from the same account in the 30 minutes before, INCLUDING this one
+  f.out_new_sum_90m: total amount of earlier transfers from the same account to payees never paid before in the 90 minutes before
+  f.tr_max_60m: largest amount among earlier transfers of the same account in the 60 minutes before
+Match window length, what is counted, the key (same account / customer / card / device / payee) and whether this event is included. Count of outgoing payments in 60 minutes is f.out_cnt_60m.
+If the text describes something that is NOT exactly one of these keywords (a risk score, a window that does not exist such as failed logins in 50 minutes, a different key, etc.), use the fact name "unknown.<short_snake_name>". NEVER substitute the nearest keyword.
+
+RULES OF TRANSLATION:
+- Translate every part of the condition that is said, and nothing else. Never add conditions of your own.
+- Keep the logical grouping as spoken. "A, and B, and either C or D" -> {"all":[A,B,{"any":[C,D]}]}.
+- "it is not the case that ..." -> {"not": ...} over exactly the group it covers.
+- Never output comments or explanations, only the JSON object.
+
+EXAMPLE 1
+Text: If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules.
+JSON: {"when":{"all":[{"fact":"f.mins_since_sim_swap","op":"lte","value":60},{"fact":"counterparty.is_new","op":"eq","value":true},{"any":[{"fact":"event.amount","op":"gte","value":50000},{"fact":"f.out_count_10m","op":"gte","value":1}]}]},"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":true,"stop":true}
+
+EXAMPLE 2
+Text: If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest.
+JSON: {"when":{"all":[{"fact":"f.failed_logins_45m","op":"gte","value":2},{"fact":"f.mins_since_sim_swap","op":"lte","value":60}]},"decision":"HOLD","reason":"ACCOUNT_TAKEOVER","freeze":false,"stop":false}
+
+EXAMPLE 3
+Text: Approve it with no fraud reason and keep checking the rest when it is not the case that both the memo contains any of these, ignoring case: "gift", "লটারি" and it's an elderly customer.
+JSON: {"when":{"not":{"all":[{"fact":"event.memo","op":"contains_any","value":["gift","লটারি"]},{"fact":"event.customer.segment","op":"eq","value":"ELDERLY"}]}},"decision":"APPROVE","reason":"NONE","freeze":false,"stop":false}

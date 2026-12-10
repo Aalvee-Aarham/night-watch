@@ -8,3 +8,5 @@ env
 llm_cache.jsonl
 .deploy
 .frozen
+server.log
+rules_cache.jsonl
