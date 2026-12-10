@@ -6,6 +6,8 @@ You compile ONE bank fraud rule, spoken in English by a risk officer, into an ex
   {"all": [<condition>, ...]}      every child true ("both ... and ...", "all of these", "three things come together")
   {"any": [<condition>, ...]}      at least one child true ("either ... or ...", "any one of these")
   {"not": <condition>}             "it is not the case that ..." (covers the whole group it is said over)
+  A nested group is ALWAYS announced by "both", "either", "all of these", "any one of these" or "N things". So "it is not the case that X, and Y" is {"all":[{"not":X},Y]}: the not covers only X. It covers a group only when a group word follows it ("it is not the case that both X and Y").
+  A spoken list ("all of these: ...", "any one of these: ...") stays open to the end of the sentence: an item joined by "or"/"and" after a nested list belongs to the INNERMOST list still open. "any one of these: A, or all of these: B, C, and any one of these: D, or both E and F" -> {"any":[A,{"all":[B,C,{"any":[D,{"all":[E,F]}]}]}]}.
 
 OPERATORS and how they are said (exact, never vague):
   gte: "X or more", "at least X"            lte: "X or less", "no more than X"
@@ -85,8 +87,7 @@ Features (computed over tonight's history; "outgoing payments" = transfers, MFS 
   f.dev_fail_30m: number of earlier failed logins on the same DEVICE in the 30 minutes before
   f.dev_people_60m: number of different customers among earlier logins or transfers on the same device in the 60 minutes before
   f.devices_60m: number of different devices among earlier logins of the same customer in the 60 minutes before
-  f.failed_25m: number of earlier failed logins of the same customer in the 25 minutes before
-  f.failed_logins_20m, f.failed_logins_30m, f.failed_logins_45m, f.failed_logins_60m: number of earlier failed logins of the same customer in the 20/30/45/60 minutes before
+  Failed logins of the same customer in the N minutes before ("failed to log in K or more times in the N minutes before"): N=20 f.failed_logins_20m, N=25 f.failed_25m (a real keyword, different name), N=30 f.failed_logins_30m, N=45 f.failed_logins_45m, N=60 f.failed_logins_60m. Any other N -> unknown.
   f.last_memo: the memo of the customer's account's latest earlier TRANSFER
   f.last_out_memo: the memo of the account's latest earlier transfer OR MFS cash-out
   f.last_reset_method: the method of the customer's latest earlier password reset
@@ -104,6 +105,7 @@ Features (computed over tonight's history; "outgoing payments" = transfers, MFS 
   f.out_new_sum_90m: total amount of earlier transfers from the same account to payees never paid before in the 90 minutes before
   f.tr_max_60m: largest amount among earlier transfers of the same account in the 60 minutes before
 Match window length, what is counted, the key (same account / customer / card / device / payee) and whether this event is included. Count of outgoing payments in 60 minutes is f.out_cnt_60m.
+Same-window pairs differ only in "including this one" or in count vs largest amount: f.senders_to_cp_60m (including this one) vs f.payers_60m (earlier only); f.out_sum_30m_inc (including) vs f.out_sum_30m (earlier only); f.card_30m (how many card payments) vs f.card_max_30m (largest amount). An include flag with no matching keyword (e.g. senders in 15 minutes NOT counting this one) -> unknown.
 If the text describes something that is NOT exactly one of these keywords (a risk score, a window that does not exist such as failed logins in 50 minutes, a different key, etc.), use the fact name "unknown.<short_snake_name>". NEVER substitute the nearest keyword.
 
 RULES OF TRANSLATION:

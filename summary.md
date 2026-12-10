@@ -1,87 +1,56 @@
-# Issue #1: Night simulator and hand-checked synthetic nights
+# Issue #5: Quota-aware compile accuracy eval + prompt tuning
 
-Branch: `issue1`. Open problems and spec ambiguities are in [issues.md](issues.md).
+Branch: `issue5` (the issue asked for `issue-5-prompt-tuning`; the name follows the team's `issue1`/`issue6` pattern). Run on 2026-12-10, 19:39–20:10 BST.
 
-## What was added
+## What changed
 
-| File | What it does |
+| File | Change |
 |---|---|
-| `tools/nightsim.py` | Replays nights against `POST /decide` and diffs every response field by field, the way the grader does. Python 3, stdlib only. |
-| `tests/nights/01..13_*.json` | 13 synthetic nights in the Night 0 format. Each one targets one behaviour, and every delivery has a `why` that cites the spec. |
-| `tools/make_nights.py` | Generates `tests/nights/*.json`. Expected answers are hand-written literals; only envelopes (timestamps, customer blocks) are generated. Edit this file, not the JSON. |
-| `tools/test_nightsim.py` | Self-test with no real server. An oracle replays the expected answers, so every night must PASS. One corrupted expectation must FAIL, and the lint must catch a duplicate that expects a different answer. |
+| `tools/compile_eval.py` | `--sample N --seed S`: stratified sample. Every tag at least once, priority tags (`include_flag`, `window_collision`, `unknown`, `not`, `neq`, `empty_*`, `type_named`, `nested`) up to 3 times, `holdout` lines first. Skips the prompt's own examples (corpus lines 1 and 3) and template twins (same text up to numbers/quoted values, which the server answers from `from_template` with no LLM call). `--lines 4,17` re-runs chosen lines. `--sleep S` paces requests. One progress line per request on stderr. `--selftest` still OK. |
+| `api/src/prompt.txt` | 4 small edits, each from a real mismatch or from the issue's list (see below). |
+| `summary.md` | This report. |
 
-## How to run
+## How it was run
 
 ```
-py -3 tools/nightsim.py --url http://127.0.0.1:18080 problem_set/Night_Watch_Night_0.json tests/nights/*.json
-py -3 tools/nightsim.py --parallel 8 --url ... tests/nights/*.json   # Part C: load, reports p50/p99
-py -3 tools/nightsim.py --lint tests/nights/*.json                   # checks the night files only
-py -3 tools/test_nightsim.py                                          # self-test of the harness
-py -3 tools/make_nights.py                                            # rebuild the nights after editing
+cd api && cargo build --release
+PORT=18081 ENV_FILE=../env RULES_CACHE=../eval_cache.jsonl NIGHTS_DIR=../eval_nights ./target/release/api.exe
+py -3 tools/compile_eval.py --url http://127.0.0.1:18081 --sample 40 --seed 1 --sleep 25 tests/rules_corpus.jsonl
 ```
+Sample (seed 1): lines 81,74,84,53,38,40,221,214,216,200,172,170,180,168,211,186,187,188,191,190,189,192,193,194,179,175,207,233,183,2,209,102,39,32,18,88,11,4,144,67. Every one of the corpus's 47 tags is covered, 20 lines are `holdout`.
 
-Output is one PASS/FAIL line per night. Each failure shows `seq`, the delivery index, the field, and expected vs got. The exit code is 1 on any failure.
+## Results
 
-## nightsim behaviour (Part A and Part C)
-- **`seq` waves** are sent one at a time: each waits for its response before the next is sent.
-- **`ooo` deliveries that share a `block`** are sent concurrently, spread over at most `--stagger-ms` (100). They go out in the order given by `waves[block].order`. Night 0 lists seq 3 before seq 4 but `waves` says `[4, 3]`, so taking the listed order would never send anything out of order. The self-test asserts that seq 4 is sent first.
-- **Compared:** the HTTP status first. For error bodies, `error`. Otherwise `decision`, `reason_codes`, `matched_rules`, `actions`, `balance_after` (missing = null), and each expected `facts` key (missing = null).
-  - `explanation` is never compared.
-  - Values are compared as canonical JSON, so `5` ≠ `5.0` and `true` ≠ `1`.
-- **Session ids:** every run maps each original `session_id` to a fresh random one. You can rerun against a live server, and the isolation night's two sessions stay separate.
-- **Latency:**
-  - A request slower than 2 s fails (Part C).
-  - Gap waits (marked `min_latency_ms`), SESSION_START and RULES_UPDATE are allowed up to 8 s instead, since rule compiling counts toward the 8 s limit (RL §1.8). They are left out of p50/p99.
-  - The client timeout is 9 s, so a hung server shows up as a failure, not a hang.
-- **Extra delivery keys** beyond the Night 0 format:
-  - `raw`: a literal body, used for broken JSON.
-  - `delay_ms`: wait before sending.
-  - `min_latency_ms` / `max_latency_ms`: latency bounds.
-  - `why`: the spec citation.
-  - nightsim also sends an `X-Nightsim-Delivery` header, which only the self-test oracle uses.
-- **`--lint` checks:**
-  - A duplicate (same session, seq and payload) must expect the same answer.
-  - The same seq with a new payload must expect `PAYLOAD_MISMATCH`.
-  - `ts` must strictly increase with seq.
-  - `received_at` must be ≥ `ts`.
-  - Every delivery must have a `why`.
+| Run | Prompt | Lines | Semantic | Strict | p50 / p95 / max | HTTP errors |
+|---|---|---|---|---|---|---|
+| 1 | old | 40 (sample) | **37/40 = 92.5%** | 67.5% | 1.56 / 6.53 / 6.54 s | 0 |
+| 2 | tuned | 3 failing + 5 passing (2,74,88,172,209) | **8/8 = 100%** | 37.5% | 3.46 / 5.78 / 5.78 s | 0 |
 
-## Synthetic nights (Part B); the issue's 12 items, plus one more
+- **Semantic is the number that scores marks.** Strict is low by construction: `compiler.rs::check` returns `canon(when)`, which already flattens, sorts and unwraps groups, so the spoken grouping never reaches the eval. Don't tune against strict.
+- Lanes in run 1: `groq` (gpt-oss-120b) 40/40 valid, `gemini` (3.5-flash) 37/40, `qwen` 6/8, `gemini38` 0/8 (every key 429), `gemini37` 0/1, `oss20` 1/1. 20 Gemini key requests got HTTP 429 "exceeded your current quota", but the lane recovered on other keys. 2 texts had no agreement and used the highest-priority answer. Run 2: no disagreements.
+- The full report for run 1 (per-tag table, every mismatch with expected and got) was posted on issue #5.
 
-| # | File | Covers |
-|---|---|---|
-| 1 | `01_duplicates` | Seq sent 2× and 3×, also after a RULES_UPDATE (old rules and old balance repeated). Duplicate SESSION_START does not reset rules or balance. Duplicate SESSION_END. |
-| 2 | `02_payload_mismatch` | Different amount → 409. Original still answers. A mismatch on a LOGIN. The mismatch debits nothing. |
-| 3 | `03_out_of_order` | Waves `[4,3]` (SIM swap then transfer, `f.mins_since_sim_swap` = 15) and `[7,6,5]` (debit order plus a fresh swap). |
-| 4 | `04_gap_timeout` | Seq 3 dropped: seq 4 is answered after about 1.5 s without it (fact = null). Late seq 3 after 4.5 s → `STALE_SEQ`. The stale event is not stored. |
-| 5 | `05_validation` | `MALFORMED_JSON` ×2, `MISSING_FIELD` ×3 (including absent `first_seen`), `INVALID_FIELD` ×8 (0, -5, 5.5, "500", `true`, SWIFT, "yesterday", success "true"), `UNKNOWN_TYPE`, `UNKNOWN_SESSION`, `UNKNOWN_ACCOUNT` ×2. An invalid seq does not take the turn. Absent or null memo, null `first_seen`. INTERNAL credit. |
-| 6 | `06_ledger` | APPROVE debits, HOLD reserves, DECLINE no change. SALARY/REMITTANCE credit. MFS/BILL/CARD debit. INTERNAL credits the receiver at once. |
-| 7 | `07_insufficient_funds` | amount > balance → `INSUFFICIENT_FUNDS`, no rules. amount == balance reaches the rules. A HOLD lowers the available balance to 0. |
-| 8 | `08_hold_capacity` | Capacity 2: third HOLD → `APPROVE [HOLD_CAPACITY_EXCEEDED]` (debited, matched_rules kept). FRAUD gives no capacity back. New Dhaka hour at 23:00:00. |
-| 9 | `09_verdicts` | FRAUD releases, LEGIT captures, second verdict ignored, LEGIT on INTERNAL credits the receiver. Verdict on an APPROVE, a future seq or a DECLINE has no money effect. FRAUD flags the payee (`counterparty.confirmed_fraud`), and the fact is null on non-transfers. |
-| 10 | `10_freeze` | Freeze action, then money-out `ACCOUNT_FROZEN` (before funds), incoming still credits, RULES_UPDATE does not unfreeze. |
-| 11 | `11_isolation` | Two sessions with the same account id and different balances, interleaved concurrently. |
-| 12 | `12_concurrency_rush` | 30 concurrent transfers of 7000 on 100000, shuffled send order. Seqs 2–15 approve and seqs 16–31 get `INSUFFICIENT_FUNDS`, with 2000 left. |
-| 13 | `13_concurrent_duplicates` | Copies of the same seq racing in one wave get one identical answer and one money effect. |
+## Every mismatch (run 1)
 
-Rule texts use very simple English that follows the conventions in Rule Language §1.7. Each night is built so that at most one rule can match any event.
+All three are compiler bugs. No corpus bug was found, so `tests/rules_corpus.jsonl` is unchanged.
 
-## Verification done
-- **Self-test:** `py -3 tools/test_nightsim.py` passes.
-  - The oracle passes every night: Night 0, my 13, and the teammate's `t01_ledger`.
-  - The corrupted expectation fails as expected, and the lint catches the bad duplicate.
-- **Lint:** `--lint` is clean on all files.
-- **Against the real engine:** `origin/main` @ `327da34`, release build, local, port 18080.
-  - **Without LLM keys** (no `env` file on this machine), 6/15 pass: 02, 04, 05, 11, 12, 13. Every night with rules fails, because nothing compiles and no rule ever matches. That's expected, not an engine bug.
-  - **With the rules compiled by hand,** 15/15 pass, including Night 0. I started the server with `RULES_CACHE` pointing at a copy of `tests/compiled_rules.jsonl`. Night 0's compiled rules are the published RL §1.7 answer.
-  - I repeated the run 5× with `--parallel 15`: 15/15 every time, `/decide` p50 about 7 ms and p99 155–190 ms. The p99 comes from out-of-order waves waiting up to 100 ms for the missing seq.
-- **No engine fixes were needed.** No night found a bug in ordering, idempotency, ledger, concurrency or validation.
-- **Not covered:** live LLM rule compilation. With a real `env`, run nightsim without `RULES_CACHE`; any new failure is then a compile problem (issue #2), not the engine.
+| Line | Text (short) | Expected | Got | Rule Language line that settles it | Fix |
+|---|---|---|---|---|---|
+| 40 | "…failed to log in 3 or more times in the 25 minutes before this event and the amount is 10000 Taka or more" | `f.failed_25m gte 3` | `f.failed_logins_25m` (an invented name, read as unknown) | §2 keyword table: the 25-minute window is `f.failed_25m`, the other windows are `f.failed_logins_{N}m` | Prompt: one line mapping each failed-login window N to its keyword, with `f.failed_25m` flagged as a different name. `compile_check.py` caught it: "fact 'f.failed_logins_25m' is not a keyword". |
+| 170 | "If it is not the case that the merchant's country is "BD", and the merchant sells "GROCERY", hold it…" | `all[not(country eq BD), category eq GROCERY]` | `not(all[country, category])` | §1.7 "not: 'it is not the case that …', said once over the whole group it covers" + "Grouping: nested all/any are said as 'both … and …', 'either … or …', 'all of these: …', 'any one of these: …'". No group word follows "not the case that", so it covers one leaf. | Prompt: a group is always announced by a group word, so "not the case that X, and Y" → `all[not X, Y]`. |
+| 211 | "…any one of these is true: A, or all of these are true: B, C, and any one of these is true: D, or both E and F." | `any[A, all[B, C, any[D, all[E,F]]]]` | `any[A, all[B,C,D], all[E,F]]` | §1.7 Grouping (spoken lists). The trailing "or both E and F" is part of the list still open. | Prompt: a spoken list stays open to the end of the sentence, and later items belong to the innermost open list, with an abstract A–F example (not corpus text). |
 
-To test the engine without an LLM:
-```
-RULES_CACHE=$PWD/tests/compiled_rules.jsonl PORT=18080 api/target/release/api   # use a copy if you will compile live
-py -3 tools/nightsim.py --url http://127.0.0.1:18080 problem_set/Night_Watch_Night_0.json tests/nights/*.json
-```
-`tests/compiled_rules.jsonl` is written by `tools/make_nights.py`: every rule text of the nights, compiled by hand.
+## Prompt diff (`api/src/prompt.txt`)
+
+1. After the `not` line: the scope rule for `not` (it covers only the next leaf unless a group word follows) and the innermost-open-list rule, with an abstract example.
+2. Failed logins: the two lines `f.failed_25m` / `f.failed_logins_{20,30,45,60}m` merged into one N→keyword line. Any other N → unknown.
+3. The issue's same-window pairs, said explicitly: `f.senders_to_cp_60m` vs `f.payers_60m`, `f.out_sum_30m_inc` vs `f.out_sum_30m`, `f.card_30m` vs `f.card_max_30m`. An include flag with no matching keyword → unknown. (No mismatch in the sample; all 3 `window_collision` and 5 `include_flag` lines passed. This is the issue's requested disambiguation.)
+
+The prompt hash changes, so every cache entry made with the old prompt is ignored: production's `/home/rules_cache.jsonl` starts cold after the next deploy. The first ruleset of each night pays a fresh compile (p95 5.8 s, under the 8 s limit).
+
+## Findings and risks
+
+1. **Latency is close to the limit.** The p95 per rule is 5.8–6.5 s against the 8 s limit, and the 5-level rule (line 211) took 6.5 s. `COMPILE_DEADLINE_MS` = 6500 caps it, but a slow lane plus network to Azure leaves little margin. Rules in one ruleset compile in parallel, so N rules don't add up.
+2. **Quota.** Run 1 + run 2 used about 48 uncached compiles. The `gemini38` lane is 429 on every key, so it only adds latency before the fallback lanes. Consider dropping it from `DEFAULT_LANES` (a compiler.rs change, so not done here; issue #4's owner is editing that file).
+3. **A cheap deterministic guard for line 40's failure:** a fact that isn't a keyword but matches a keyword pattern with a known window (`f.failed_logins_25m`) is almost certainly a naming slip. The `compile_check.py` "not a keyword" check would catch it. It wasn't ported to Rust, because compiler.rs is owned by issue #4 right now.
+4. **Not measured:** 193 of the 233 corpus lines (to spare quota), and whole-ruleset compiling (RULES_UPDATE) rather than one text at a time. The 5 regression lines are a small check; a full re-run of the 40-line sample with the tuned prompt would cost about 40 more compiles.
