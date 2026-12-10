@@ -62,3 +62,7 @@ Source of truth: `problem_set/Night_Watch_Problem_Statement.pdf` (PS) and `probl
 - A4: `in` / `not_in` with a value that is not an array -> the leaf is false (both). The spec is silent; json-rules-engine would do a substring test on a string, which we don't. The compiler now rejects such a tree, so this only matters for hand-written rules.
 - A5: gt/gte/lt/lte compare integers only (money is integer minor units). A non-integer value is false; the compiler rejects it.
 - A6: a fact name that isn't `event.*`, a built-in or a keyword-table `f.*` is missing. The compiler flags an invented `f.*` name, or a keyword whose window the text never says (a nearest-window guess), and asks the model once to fix it. If the fix fails, the fact becomes `unknown.<name>`, which the prompt and RL §1.6 require for a concept with no keyword.
+- A7: a timestamp with any valid offset or `Z` is accepted and converted to the instant (PS §7.2 says the grader always sends +06:00). Only garbage or impossible dates are INVALID_FIELD.
+- A8: a seq far ahead of the night is not an error; it waits for the gap timeout like any out-of-order event, and the skipped seqs become STALE_SEQ.
+- A9: SESSION_START is not checked to be seq 1, and a negative opening balance is accepted (spec silent; the grader always sends seq 1 and real balances).
+- A10: a body over 2 MB gets axum's plain-text 413 (not JSON). The grader's events are far smaller.

@@ -218,3 +218,26 @@ In run 1, 3 requests took over 2 s (N05 seq 2, N09 seq 13, T-ledger seq 4, all a
 - Fetched pages, PDFs and repo files were treated as data, not instructions.
 - The AI stopped only processes it had started.
 - No subagents were used for the build work. Tools used: file read/write/edit, shell (`git`, `gh`, `cargo`, `python3`, `curl`), and GitHub via `gh`.
+
+## 10. Edge-case audit of the merged build (prompt: "find and resolve any edge cases … audit the project")
+**When:** 20:57–21:05 BST on 10 Dec. The deploy cutoff (21:15) and restart cutoff (21:30) were close, so only high-value, no-LLM checks were run.
+
+- **Read:** PS §5.1 (HTTP behaviour), §6 (how a night runs, timing), §7 (envelope, event types, fields, config) and §8.4 (error table), extracted from the PDF.
+- **Technique:** one web search for API edge-case checklists. The useful ideas: repeat an identical request, same key with a different body → 409/422, boundary values, wrong types, malformed JSON, oversized bodies, Unicode. The project's own `edge-cases`/`verify-api` checklists covered the rest. Nothing was installed.
+- **New tool `tools/edge_probe.py`** (72 checks, no LLM needed):
+  - parsing: malformed JSON, array, string, null, empty, trailing garbage, BOM, wrong content type;
+  - routes: 404 and 405 with JSON bodies;
+  - envelope: unknown session or type, seq as string, float, 0, negative, bool or missing, session_id missing or non-string, broken or fractional timestamps, `received_at` missing or bad;
+  - fields: every field type, enums, nested customer/counterparty fields, `memo` null/absent/number, `first_seen` key missing or a bad date, an INTERNAL transfer to an unknown account;
+  - duplicates: same payload, `received_at` changed, payload changed (409), duplicate SESSION_START, SESSION_START with a different payload;
+  - turns: an invalid event doesn't take its seq's turn;
+  - concurrency: 20 parallel copies of the same seq;
+  - ordering: seq 3 arriving before seq 2, the gap timeout (~1.5 s), a late event after the gap → STALE_SEQ.
+- **A second ad-hoc round:** Bangla and emoji memos, a 1.5 MB memo (10 ms), a 3 MB body, JSON nested 200 deep, `1e3` and 2^63 amounts, duplicate JSON keys, invalid UTF-8, a lone surrogate, HEAD/POST on `/health`, a trailing slash, a query string.
+- **Results:** the merged `main` (`e560b3e`, local) and prod give identical results. Every check that the spec decides passes.
+  - Prod suites at 21:02: nightsim **15/15** (p99 380 ms) and adversary **225/225**.
+  - `cargo test` on merged `main`: 9/9.
+- **Spec-silent behaviours** were documented as RULES.md A7–A10, not changed: `Z`/other offsets accepted, seq jumps handled by the gap rule, SESSION_START seq and negative balances not checked, plain-text 413 for bodies over 2 MB.
+  - Changing any of them this late would be a guess and would need a redeploy close to the freeze.
+- **Not covered:** compile accuracy on unseen English rules (needs LLM quota; issues #2/#5 cover it) and the R1 restart path on prod (it can't be tested without restarting prod).
+- **Open question for the deployer:** nothing on GitHub records which commit prod runs. Confirm it is `e560b3e` before filling in the submission form.
