@@ -7,7 +7,10 @@ def post(ev):
     t = time.time()
     try:
         with urllib.request.urlopen(req, timeout=10) as r: return r.status, json.loads(r.read()), time.time() - t
-    except urllib.error.HTTPError as e: return e.code, json.loads(e.read()), time.time() - t
+    except urllib.error.HTTPError as e:
+        b = e.read()
+        try: return e.code, json.loads(b), time.time() - t
+        except ValueError: return e.code, {"_raw": b.decode(errors="replace")[:200]}, time.time() - t  # proxy error pages
 cust = lambda c: {"id": c, "segment": "SALARIED", "age_band": "26-35", "account_age_days": 900, "last_active_days": 1, "avg_monthly_out": 30000, "home_geo": "Dhaka"}
 T = lambda m: f"2026-12-10T23:{m:02d}:00+06:00"
 def start(sid, bal=100000):
