@@ -1,0 +1,412 @@
+{
+ "night": "N08-hold-capacity",
+ "path": "synthetic",
+ "waves": [],
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 1,
+    "received_at": "2026-12-10T22:00:02+06:00",
+    "ts": "2026-12-10T22:00:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 2,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-230",
+       "customer_id": "C-230",
+       "balance": 100000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-HOLD",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the amount is 1000 Taka or more, hold it for the analysts as a social engineering scam, and keep checking the rest."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 2,
+    "received_at": "2026-12-10T22:05:02+06:00",
+    "ts": "2026-12-10T22:05:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-230",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-230",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-230",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 99000,
+    "facts": {}
+   },
+   "why": "hold 1 of 2 in the 22:00 hour"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 3,
+    "received_at": "2026-12-10T22:20:02+06:00",
+    "ts": "2026-12-10T22:20:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-230",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-230",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-230",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 98000,
+    "facts": {}
+   },
+   "why": "hold 2 of 2"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 4,
+    "received_at": "2026-12-10T22:40:02+06:00",
+    "ts": "2026-12-10T22:40:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-230",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-230",
+    "amount": 2000,
+    "rail": "NPSB",
+    "device_id": "D-230",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "HOLD_CAPACITY_EXCEEDED"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 96000,
+    "facts": {}
+   },
+   "why": "PS §10.2 step 5: capacity used -> APPROVE, matched_rules kept, amount debited"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 5,
+    "received_at": "2026-12-10T22:45:02+06:00",
+    "ts": "2026-12-10T22:45:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 2,
+    "verdict": "FRAUD"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: releases seq 2's 1000 -> 97000"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 6,
+    "received_at": "2026-12-10T22:50:02+06:00",
+    "ts": "2026-12-10T22:50:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-230",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-230",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-230",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "HOLD_CAPACITY_EXCEEDED"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 96000,
+    "facts": {}
+   },
+   "why": "PS §10.3: a resolved hold gives no capacity back"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 7,
+    "received_at": "2026-12-10T23:00:02+06:00",
+    "ts": "2026-12-10T23:00:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-230",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-230",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-230",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 95000,
+    "facts": {}
+   },
+   "why": "23:00:00 is a new Dhaka clock hour (PS §10.3)"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 8,
+    "received_at": "2026-12-10T23:10:02+06:00",
+    "ts": "2026-12-10T23:10:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-230",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-230",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-230",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 94000,
+    "facts": {}
+   },
+   "why": "hold 2 of 2 in the 23:00 hour"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 9,
+    "received_at": "2026-12-10T23:20:02+06:00",
+    "ts": "2026-12-10T23:20:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-230",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-230",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-230",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "HOLD_CAPACITY_EXCEEDED"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 93000,
+    "facts": {}
+   },
+   "why": "PS §10.2 step 5"
+  },
+  {
+   "event": {
+    "session_id": "S-CAP",
+    "seq": 10,
+    "received_at": "2026-12-10T23:30:02+06:00",
+    "ts": "2026-12-10T23:30:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  }
+ ]
+}

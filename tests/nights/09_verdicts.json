@@ -1,0 +1,624 @@
+{
+ "night": "N09-analyst-verdicts",
+ "path": "synthetic",
+ "waves": [],
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 1,
+    "received_at": "2026-12-10T22:00:02+06:00",
+    "ts": "2026-12-10T22:00:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 5,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-240",
+       "customer_id": "C-240",
+       "balance": 100000
+      },
+      {
+       "account_id": "A-241",
+       "customer_id": "C-241",
+       "balance": 5000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-FRAUD",
+        "priority": 5,
+        "enabled": true,
+        "text": "If the bank's analysts have confirmed the payee as a fraudster, decline it as mule activity, and don't check any further rules."
+       },
+       {
+        "id": "R-HOLD",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the amount is 10000 Taka or more, hold it for the analysts as a social engineering scam, and keep checking the rest."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 2,
+    "received_at": "2026-12-10T22:05:02+06:00",
+    "ts": "2026-12-10T22:05:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-240",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-240",
+    "amount": 10000,
+    "rail": "NPSB",
+    "device_id": "D-240",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-500",
+     "bank": "Eastern Bank",
+     "name": "Payee X-500",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 90000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   },
+   "why": "R-HOLD; confirmed_fraud false (RL §2)"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 3,
+    "received_at": "2026-12-10T22:10:02+06:00",
+    "ts": "2026-12-10T22:10:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 2,
+    "verdict": "FRAUD"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: FRAUD on an open HOLD releases it -> 100000; X-500 flagged"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 4,
+    "received_at": "2026-12-10T22:12:02+06:00",
+    "ts": "2026-12-10T22:12:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 2,
+    "verdict": "LEGIT"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: already resolved, no effect"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 5,
+    "received_at": "2026-12-10T22:15:02+06:00",
+    "ts": "2026-12-10T22:15:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-240",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-240",
+    "amount": 10000,
+    "rail": "NPSB",
+    "device_id": "D-240",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-600",
+     "bank": "Eastern Bank",
+     "name": "Payee X-600",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 90000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   },
+   "why": "second verdict did not debit: 100000-10000"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 6,
+    "received_at": "2026-12-10T22:20:02+06:00",
+    "ts": "2026-12-10T22:20:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 5,
+    "verdict": "LEGIT"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: LEGIT captures; available stays 90000"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 7,
+    "received_at": "2026-12-10T22:25:02+06:00",
+    "ts": "2026-12-10T22:25:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-240",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-240",
+    "amount": 20000,
+    "rail": "INTERNAL",
+    "device_id": "D-240",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "A-241",
+     "bank": "Byte City Bank",
+     "name": "Payee A-241",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "SOCIAL_ENGINEERING_SCAM"
+    ],
+    "matched_rules": [
+     "R-HOLD"
+    ],
+    "actions": [],
+    "balance_after": 70000,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   },
+   "why": "held INTERNAL"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 8,
+    "received_at": "2026-12-10T22:27:02+06:00",
+    "ts": "2026-12-10T22:27:00+06:00",
+    "type": "SALARY_CREDIT",
+    "customer": {
+     "id": "C-241",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-241",
+    "amount": 100,
+    "source": "Acme Ltd"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 5100
+   },
+   "why": "PS §10.1: held INTERNAL not credited yet"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 9,
+    "received_at": "2026-12-10T22:30:02+06:00",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 7,
+    "verdict": "LEGIT"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: LEGIT on INTERNAL credits the receiver"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 10,
+    "received_at": "2026-12-10T22:32:02+06:00",
+    "ts": "2026-12-10T22:32:00+06:00",
+    "type": "SALARY_CREDIT",
+    "customer": {
+     "id": "C-241",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-241",
+    "amount": 100,
+    "source": "Acme Ltd"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 25200
+   },
+   "why": "5100+20000+100"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 11,
+    "received_at": "2026-12-10T22:35:02+06:00",
+    "ts": "2026-12-10T22:35:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-240",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-240",
+    "amount": 500,
+    "rail": "NPSB",
+    "device_id": "D-240",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-700",
+     "bank": "Eastern Bank",
+     "name": "Payee X-700",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 69500,
+    "facts": {
+     "counterparty.confirmed_fraud": false
+    }
+   },
+   "why": "below 10000: no rule matches"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 12,
+    "received_at": "2026-12-10T22:37:02+06:00",
+    "ts": "2026-12-10T22:37:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 11,
+    "verdict": "FRAUD"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: no money effect on an APPROVE, but X-700 is now flagged"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 13,
+    "received_at": "2026-12-10T22:40:02+06:00",
+    "ts": "2026-12-10T22:40:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 14,
+    "verdict": "FRAUD"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: verdict on a future seq has no effect"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 14,
+    "received_at": "2026-12-10T22:42:02+06:00",
+    "ts": "2026-12-10T22:42:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-240",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-240",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-240",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-500",
+     "bank": "Eastern Bank",
+     "name": "Payee X-500",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-FRAUD"
+    ],
+    "actions": [],
+    "balance_after": 69500,
+    "facts": {
+     "counterparty.confirmed_fraud": true
+    }
+   },
+   "why": "PS §10.4: X-500 flagged by the verdict at seq 3"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 15,
+    "received_at": "2026-12-10T22:45:02+06:00",
+    "ts": "2026-12-10T22:45:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-240",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-240",
+    "amount": 1000,
+    "rail": "NPSB",
+    "device_id": "D-240",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-700",
+     "bank": "Eastern Bank",
+     "name": "Payee X-700",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-FRAUD"
+    ],
+    "actions": [],
+    "balance_after": 69500,
+    "facts": {
+     "counterparty.confirmed_fraud": true
+    }
+   },
+   "why": "PS §10.4: flagged whatever we decided"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 16,
+    "received_at": "2026-12-10T22:47:02+06:00",
+    "ts": "2026-12-10T22:47:00+06:00",
+    "type": "ANALYST_VERDICT",
+    "ref_seq": 14,
+    "verdict": "FRAUD"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §10.4: verdict on a DECLINE, no money effect"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 17,
+    "received_at": "2026-12-10T22:50:02+06:00",
+    "ts": "2026-12-10T22:50:00+06:00",
+    "type": "MFS_CASHOUT",
+    "customer": {
+     "id": "C-240",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-240",
+    "amount": 1000,
+    "agent_id": "AG-7",
+    "geo": "Rajshahi",
+    "memo": "cash"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 68500,
+    "facts": {
+     "counterparty.confirmed_fraud": null
+    }
+   },
+   "why": "RL §2: confirmed_fraud is TRANSFER only -> missing -> null"
+  },
+  {
+   "event": {
+    "session_id": "S-VER",
+    "seq": 18,
+    "received_at": "2026-12-10T22:55:02+06:00",
+    "ts": "2026-12-10T22:55:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  }
+ ]
+}
