@@ -1,0 +1,10 @@
+api/target/
+dist/
+.env
+*.log
+.claude/settings.local.json
+env
+*.env
+llm_cache.jsonl
+.deploy
+.frozen
