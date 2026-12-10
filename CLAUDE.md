@@ -6,12 +6,13 @@ The grader only sees HTTP: public + hidden tests check exact field names, status
 **New session? Read `HANDOFF.md` first. Spec pasted → run `/build-api`, then `/verify-api` until every gate is green.**
 
 ## Layout
-- `SPEC.md` — the statement, verbatim. Source of truth.
-- `RULES.md` — one numbered, testable line per statement (`R1`, `R2`…) plus an `## Assumptions` list.
-- `api/` — Rust/axum service template. Edit `routes.rs`, `models.rs`, and `shape()` / `VALIDATION_STATUS` in `error.rs`. The rest is plumbing.
-- `tests/hurl/` — `public_*.hurl` (spec examples, verbatim) and `edge_*.hurl` (derived).
+- `problem_set/*.pdf` — the Problem Statement and the Rule Language. **The source of truth** (they are PDFs, not `SPEC.md`).
+- `RULES.md` — our numbered interpretation of those PDFs (`R1`–`R25`) plus an `## Assumptions` list. The working contract.
+- `api/` — Rust/axum service. `validate.rs` (field validation), `routes.rs` (HTTP + per-night ordering), `night.rs` (the bank: balances, holds, freezes), `engine.rs` (facts, features, operators), `compiler.rs` + `fallback.rs` (rule text → condition tree), `llm.rs` (LLM lanes), `error.rs` (the only place that shapes an error body).
+- `tests/nights/*.json` — night files for `tools/replay.py`. `tests/rules_corpus.jsonl` — 93 rule texts with their expected trees, the compiler's golden set.
+- `tools/` — `replay.py` (night replay, diffs the 5 graded fields), `stress.py` (ordering, idempotency, races), `compile_probe.py` (rule text → tree).
 - `api/src/llm.rs` — LLM gateway (cache, coalescing, fallback chain, deadline, record/replay). See `/llm-gateway`.
-- `scripts/` — `check.sh` (fmt, clippy, tests, build, run server, all Hurl tests), `fuzz.py` (mutation fuzzer, $0), `smoke.sh <url>`, `build-linux.sh`, `deploy-azure.sh`, `freeze.sh`, `dataset_scout.py`, `env.sh`.
+- `scripts/` — `check.sh` (fmt, clippy, tests, build, run server, replay + stress + compile probe), `fuzz.py` (mutation fuzzer, $0), `smoke.sh <url>`, `build-linux.sh`, `deploy-azure.sh`, `freeze.sh`, `dataset_scout.py`, `env.sh`.
 - `.claude/skills/` — `build-api`, `verify-api` (the hidden-test hunt: edge cases decide the winner), `rust-axum` (read before writing Rust and on any compile error), `edge-cases`, `llm-gateway`, `azure-deploy`, `dataset-scout`. `.claude/agents/` — `adversary`, `spec-auditor`.
 - `research_notes/` and `reports/` — background research (Dec 2026). Grep them, don't read them whole.
 

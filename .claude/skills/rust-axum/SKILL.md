@@ -24,6 +24,7 @@ async fn buy_h(State(db): State<Db>, ApiJson(b): ApiJson<BuyReq>) -> Result<Json
 ```
 - Check-then-act (balance, stock, seats, unique email, ID assignment) happens inside ONE write guard. That kills double-booking and overdraft races.
 - Never hold a guard across `.await`. To call the LLM: read what you need → drop the guard → `.await` → lock again to write.
+- Lock choice in this repo: `parking_lot::Mutex` for sync state (no poisoning — one panicking handler must not brick the service); `tokio::sync::Mutex` only for state that is genuinely held across an `.await`. `std::sync::Mutex` is the one to avoid (poisoning).
 - Lookups by a second key (email, name): keep a `HashMap<String, u64>` index in `Inner`, updated in the same pure fn.
 
 ## 2. axum 0.8: what older training data gets wrong
@@ -34,7 +35,7 @@ async fn buy_h(State(db): State<Db>, ApiJson(b): ApiJson<BuyReq>) -> Result<Json
 - `.fallback()` and `.method_not_allowed_fallback()` go after all `.route()` calls.
 - Created → `Ok((StatusCode::CREATED, Json(x)))`. Empty → `StatusCode::NO_CONTENT`.
 - tower-http 0.6: `TimeoutLayer::with_status_code(code, dur)` (`::new` is deprecated).
-- Shared state: `Arc<...>`, never `Rc`/`RefCell` (not `Send`). Globals: `std::sync::OnceLock`, not `lazy_static`.
+- Shared state: `Arc<...>`, never `Rc`/`RefCell` (not `Send`). Globals: `std::sync::LazyLock` (1.80+), not `lazy_static`.
 
 ## 3. Exact JSON (serde)
 - Names: `#[serde(rename_all = "camelCase")]`, or per field `#[serde(rename = "type")] pub kind: String`.
@@ -78,7 +79,7 @@ async fn buy_h(State(db): State<Db>, ApiJson(b): ApiJson<BuyReq>) -> Result<Json
 ## 7. Pre-deploy anti-pattern sweep (grep `api/src`)
 - `unwrap(` / `expect(` / `[i]` indexing on request-derived data → `?` / `get()` / let-else.
 - `as u32` / `as i32` / `as usize` on user numbers → `try_from`. A bare `+ - *` on user numbers → `checked_*`.
-- `std::sync::Mutex`, `thread::sleep`, `std::fs` in handlers, a guard across `.await`.
+- `std::sync::Mutex` (poisoning; `parking_lot::Mutex` is the repo default), `thread::sleep`, `std::fs` in handlers, a guard across `.await`.
 - `HashMap` → JSON list without a sort. `f64` for money or counts.
 - `let _ =` swallowing an error that should be a response.
 
@@ -87,3 +88,14 @@ async fn buy_h(State(db): State<Db>, ApiJson(b): ApiJson<BuyReq>) -> Result<Json
 - Hot path: no `format!` or big `clone` per request. Precompute indexes; use the `entry()` API for upsert.
 - CPU-heavy work (big search, routing, optimisation) → `tokio::task::spawn_blocking`.
 - Crates: `cargo add <name>` and check at once. Prefer the stdlib for small things. Time: `cargo add chrono --features serde`, then `Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)` → `...Z`.
+
+## 9. Night Watch specifics (this repo)
+- **No chrono.** `validate.rs` hand-writes a strict `YYYY-MM-DDTHH:MM:SS±HH:MM`/`Z` parser (real calendar dates, no `Z` normalization surprises). Do not "simplify" it by adding chrono — the accepted grammar is exactly what PS §7 wants, and the hand parser rejects what a lenient library would accept.
+- **Taka is an integer.** Balances, holds, amounts: `i64` minor units. Never `f64`; `f64` would serialize `7000` as `7000.0` and break the grader's exact comparison. Use `checked_add`/`checked_sub`/`checked_mul` — overflow wraps silently in release builds.
+- **No `unwrap` on request data.** `unwrap_or`, `get`, `let ... else`. §7's grep list is the gate.
+- **`routes.rs` shape**: per night, a `tokio::Mutex` around the state, a `BTreeMap` of held events keyed by seq, a `oneshot` channel per waiting request, and a gap timer. The handler parses bytes → validates → locks → pure call → responds. The pure call must not await while holding the lock.
+- **`night.rs` ledger**: hold = reserve, approve = debit, decline = nothing, an INTERNAL transfer also credits the payee. `balance_after` is the balance *after*. Keep the arithmetic in a pure function so `cargo test` can assert it without a server.
+- **`engine.rs` features**: one declarative table (event type, key, window, inclusive-or-not, filter, aggregate) drives all 49 features — add a feature by adding a row, not by writing a new branch. Operators are strictly typed; a missing/null fact makes every leaf false except `is_missing`.
+- **`compiler.rs` canonicalization**: `all`/`any` flattened, single-child groups unwrapped, children sorted — do it **before** comparing or storing trees, and do it in exactly one place so the corpus scorer and the compiler cannot drift.
+- **`fallback.rs`**: the deterministic parser returns `None` when unsure. A wrong tree is worse than a skipped rule, and a skipped rule is retried in the background. Never make it guess.
+- **`llm.rs`**: every call goes through `llm().ask(system, user)`. Do not call a provider directly from a handler.
