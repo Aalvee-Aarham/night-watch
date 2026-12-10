@@ -55,14 +55,15 @@ pub fn lanes() -> &'static Vec<Lane> {
                 })
             })
             .collect();
-        // Azure OpenAI (final backstop) if configured.
+        // Azure OpenAI (paid, 200K TPM) is the primary lane when configured; free lanes vote with it
+        // and take over while it is rate limited. Small max_tokens: Azure counts it against TPM upfront.
         if let (Ok(ep), Ok(key)) = (std::env::var("AZURE_OPENAI_ENDPOINT"), std::env::var("AZURE_OPENAI_KEY")) {
-            v.push(Lane {
+            v.insert(0, Lane {
                 name: "azure".into(),
                 url: format!("{}/openai/v1/chat/completions", ep.trim_end_matches('/')),
                 keys: vec![key],
                 model: std::env::var("AZURE_OPENAI_DEPLOYMENT").unwrap_or_else(|_| "mini".into()),
-                extra: json!({}),
+                extra: json!({"max_tokens": 1000}),
                 rr: AtomicUsize::new(0),
                 cool: Mutex::default(),
             });
@@ -72,11 +73,10 @@ pub fn lanes() -> &'static Vec<Lane> {
 }
 
 impl Lane {
-    /// At least one key not cooling down (rate limited or dead).
-    pub fn available(&self) -> bool {
-        let now = Instant::now();
+    /// At least one key not cooling down (rate limited or dead) by time `by`.
+    pub fn available(&self, by: Instant) -> bool {
         let c = self.cool.lock();
-        (0..self.keys.len()).any(|i| c.get(&i).is_none_or(|t| *t <= now))
+        (0..self.keys.len()).any(|i| c.get(&i).is_none_or(|t| *t <= by))
     }
 
     /// Up to 3 attempts on different keys before `deadline`. None on failure.
@@ -95,7 +95,15 @@ impl Lane {
                     break;
                 }
             }
-            let i = idx?;
+            let Some(i) = idx else {
+                // Every key cooling: wait for the first one if that still leaves time, else give up.
+                let wake = self.cool.lock().values().min().copied()?;
+                if wake + Duration::from_millis(1500) >= deadline {
+                    return None;
+                }
+                tokio::time::sleep_until(wake.into()).await;
+                continue;
+            };
             let mut body = json!({
                 "model": self.model, "temperature": 0, "max_tokens": 6000,
                 "response_format": {"type": "json_object"},
@@ -125,9 +133,14 @@ impl Lane {
                 }
                 Ok(r) => {
                     let st = r.status().as_u16();
+                    let retry = r
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|h| h.to_str().ok()?.trim().parse::<u64>().ok())
+                        .map(|s| s.clamp(1, 60));
                     let txt = r.text().await.unwrap_or_default();
                     eprintln!("llm {} key#{i} HTTP {st}: {}", self.name, txt.chars().take(200).collect::<String>());
-                    match st { 429 => 60, 401 | 403 | 404 => 86_400, _ => 5 } // dead key/model: disable
+                    match st { 429 => retry.unwrap_or(60), 401 | 403 | 404 => 86_400, _ => 5 } // dead key/model: disable
                 }
                 Err(e) => {
                     eprintln!("llm {} key#{i} error: {e}", self.name);

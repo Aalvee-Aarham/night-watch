@@ -252,6 +252,28 @@ fn spec(name: &str) -> Option<F> {
     })
 }
 
+/// Numbers a fact name stands for (its window digits, a built-in amount filter); None if the
+/// name is not a keyword. event.* paths and unknown.* placeholders are accepted with no numbers.
+pub fn fact_numbers(name: &str) -> Option<Vec<i128>> {
+    if name.starts_with("event.") || name.starts_with("unknown.") {
+        return Some(vec![]);
+    }
+    let mut nums: Vec<i128> = name.split(|c: char| !c.is_ascii_digit()).filter_map(|d| d.parse().ok()).collect();
+    if let Some(f) = name.strip_prefix("f.") {
+        match spec(f)?.filt {
+            Filt::AmtGte(n) | Filt::AmtLte(n) => nums.push(n as i128),
+            _ => {}
+        }
+        return Some(nums);
+    }
+    const BUILTIN: [&str; 8] = [
+        "account.balance", "txn.hour", "txn.geo_is_home", "txn.amount_pct_of_monthly_avg",
+        "counterparty.is_new", "counterparty.first_seen_days", "counterparty.confirmed_fraud",
+        "counterparty.mins_since_beneficiary_add",
+    ];
+    BUILTIN.contains(&name).then_some(nums)
+}
+
 fn filt_ok(f: Filt, raw: &Value) -> bool {
     let amt = || path(raw, "amount").and_then(Value::as_i64);
     match f {

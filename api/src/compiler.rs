@@ -182,42 +182,88 @@ fn text_quotes(t: &str) -> Vec<String> {
     t.split('"').skip(1).step_by(2).map(str::to_string).collect()
 }
 
-/// Parse + check one LLM answer. Rejects hallucinated numbers/strings.
-fn check(text: &str, raw: &str) -> Option<Compiled> {
-    let v = extract_json(raw)?;
-    let when = v.get("when")?.clone();
+/// Parse + check one LLM answer. Err = unusable (bad shape, hallucinated number or string).
+/// Ok((c, Some(e))) = usable after deterministic cleanup, but worth one repair attempt with `e`.
+fn check(text: &str, raw: &str) -> Result<(Compiled, Option<String>), String> {
+    let v = extract_json(raw).ok_or("the answer is not a JSON object")?;
+    let when = v.get("when").ok_or("missing \"when\"")?.clone();
     if !valid_cond(&when, 0) {
-        return None;
+        return Err("\"when\" is not a valid condition (all / any / not / {fact, op, value} with a listed op)".into());
     }
-    let decision = v.get("decision")?.as_str()?.to_uppercase();
-    let reason = v.get("reason")?.as_str()?.to_uppercase();
+    let field = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_uppercase).unwrap_or_default();
+    let (decision, reason) = (field("decision"), field("reason"));
     if !DECISIONS.contains(&decision.as_str()) || !REASONS.contains(&reason.as_str()) {
-        return None;
+        return Err("decision or reason is not one of the allowed values".into());
     }
     let freeze = v.get("freeze").and_then(Value::as_bool).unwrap_or(false) && decision == "DECLINE";
-    let stop = v.get("stop")?.as_bool()?;
+    let stop = v.get("stop").and_then(Value::as_bool).ok_or("missing boolean \"stop\"")?;
     let tn = text_numbers(text);
     let mut nums = vec![];
     numbers_in(&when, &mut nums);
-    if nums.iter().any(|n| !tn.contains(n)) {
-        eprintln!("compile check: number not in text {nums:?}");
-        return None;
+    if let Some(n) = nums.iter().find(|n| !tn.contains(n)) {
+        return Err(format!("the number {n} does not appear in the rule text"));
     }
     let mut strs = vec![];
     strings_in(&when, &mut strs);
     for q in text_quotes(text) {
         if !strs.contains(&q) {
-            eprintln!("compile check: quoted {q:?} not used");
-            return None;
+            return Err(format!("the quoted text \"{q}\" must be used exactly as a value"));
         }
     }
-    Some(Compiled {
-        when: canon(&when),
-        decision,
-        reason,
-        freeze,
-        stop,
-    })
+    // ---- soft checks: the answer stays usable, but the model gets one repair attempt ----
+    let digits = |s: &str| -> Vec<i128> { s.split(|c: char| !c.is_ascii_digit()).filter_map(|d| d.parse().ok()).collect() };
+    let mut soft = vec![];
+    let mut names = vec![];
+    crate::engine::fact_names(&when, &mut names);
+    let mut when = when;
+    for f in &names {
+        // A non-keyword, or a keyword whose window the text never says (nearest-window guess),
+        // means "no keyword has this": the desk rule is unknown.* (it reads as missing).
+        let wrong = match crate::engine::fact_numbers(f) {
+            None => Some(format!("fact \"{f}\" is not a keyword")),
+            Some(_) if f.starts_with("f.") => digits(f).into_iter().find(|d| !tn.contains(d))
+                .map(|d| format!("fact \"{f}\" has a {d}-unit window that the rule text never mentions")),
+            Some(_) => None,
+        };
+        if let Some(e) = wrong {
+            soft.push(e);
+            let to = format!("unknown.{}", f.trim_start_matches("f."));
+            rename_fact(&mut when, f, &to);
+        }
+    }
+    let mut names = vec![];
+    crate::engine::fact_names(&when, &mut names);
+    if !names.iter().any(|f| f.starts_with("unknown.")) {
+        let mut covered = nums.clone();
+        for s in &strs {
+            covered.extend(digits(s)); // age bands "60+", "18-25"
+        }
+        for f in &names {
+            covered.extend(crate::engine::fact_numbers(f).unwrap_or_default());
+        }
+        let bare: String = text.split('"').step_by(2).collect::<Vec<_>>().join(" ");
+        if let Some(n) = text_numbers(&bare).iter().find(|n| !covered.contains(n)) {
+            soft.push(format!("the number {n} in the rule text is not used"));
+        }
+    }
+    let soft = (!soft.is_empty()).then(|| {
+        soft.join("; ")
+            + ". Every number must be a value or the window of the exact keyword; if no keyword has that window, use \"unknown.<name>\""
+    });
+    Ok((Compiled { when: canon(&when), decision, reason, freeze, stop }, soft))
+}
+
+fn rename_fact(v: &mut Value, from: &str, to: &str) {
+    match v {
+        Value::Object(o) => {
+            if o.get("fact").and_then(Value::as_str) == Some(from) {
+                o.insert("fact".into(), Value::String(to.into()));
+            }
+            o.iter_mut().filter(|(k, _)| k.as_str() != "value").for_each(|(_, x)| rename_fact(x, from, to));
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| rename_fact(x, from, to)),
+        _ => {}
+    }
 }
 
 fn same(a: &Compiled, b: &Compiled) -> bool {
@@ -226,17 +272,31 @@ fn same(a: &Compiled, b: &Compiled) -> bool {
 
 async fn ask_lane(i: usize, text: &str, deadline: Instant) -> Option<Compiled> {
     let lane = lanes().get(i)?;
-    let user = format!("Rule text:\n{text}\n\nReturn only the JSON object.");
+    let mut user = format!("Rule text:\n{text}\n\nReturn only the JSON object.");
     let t0 = Instant::now();
-    let r = lane.ask(SYSTEM, &user, deadline).await;
-    let c = r.as_deref().and_then(|r| check(text, r));
-    eprintln!(
-        "compile lane={} ok={} {}ms",
-        lane.name,
-        c.is_some(),
-        t0.elapsed().as_millis()
-    );
-    c
+    let mut usable = None; // best soft-failed answer, already cleaned up deterministically
+    for repair in [false, true] {
+        let Some(r) = lane.ask(SYSTEM, &user, deadline).await else { break };
+        let e = match check(text, &r) {
+            Ok((c, None)) => {
+                eprintln!("compile lane={} ok repair={repair} {}ms", lane.name, t0.elapsed().as_millis());
+                return Some(c);
+            }
+            Ok((c, Some(e))) => {
+                usable = Some(c);
+                e
+            }
+            Err(e) => e,
+        };
+        eprintln!("compile lane={} flagged (repair={repair}): {e}", lane.name);
+        if repair || Instant::now() + Duration::from_millis(2500) >= deadline {
+            break;
+        }
+        user = format!(
+            "Rule text:\n{text}\n\nYour previous answer was:\n{r}\n\nIt has a problem: {e}.\nRe-read the rule text and the keyword table, then return the corrected JSON object only."
+        );
+    }
+    usable
 }
 
 /// Ensemble: available lanes in priority order, asked in parallel pairs, until two answers agree.
@@ -247,7 +307,7 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(6500);
     let deadline = Instant::now() + Duration::from_millis(ms);
-    let order: Vec<usize> = (0..lanes().len()).filter(|&i| lanes()[i].available()).collect();
+    let order: Vec<usize> = (0..lanes().len()).filter(|&i| lanes()[i].available(deadline - Duration::from_millis(1500))).collect();
     let mut votes: Vec<(usize, Compiled)> = vec![];
     for pair in order.chunks(2) {
         if Instant::now() + Duration::from_millis(900) >= deadline {
@@ -484,5 +544,34 @@ mod tests {
         assert!(retarget(t1, t3, &tree).is_none(), "window changed -> must not reuse");
         let t4 = "If the amount is -5 or more";
         assert_eq!(template_key(t4), "If the amount is # or more");
+    }
+
+    /// The deterministic checks must accept every hand-labelled answer in the corpus
+    /// (a false rejection would skip a correct rule), and reject the known LLM slips.
+    #[test]
+    fn checks_accept_corpus_answers() {
+        let corpus = include_str!("../../tests/rules_corpus.jsonl");
+        let mut bad = vec![];
+        for (i, line) in corpus.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
+            let v: Value = serde_json::from_str(line).unwrap();
+            let e = &v["expected"];
+            let answer = json!({"when": e["when"], "decision": e["then"]["decision"], "reason": e["then"]["reason"],
+                                "freeze": e["then"]["freeze"], "stop": e["stop"]});
+            match check(v["text"].as_str().unwrap(), &answer.to_string()) {
+                Ok((c, None)) if c.when == canon(&e["when"]) => {}
+                other => bad.push(format!("line {}: {other:?}", i + 1)),
+            }
+        }
+        assert!(bad.is_empty(), "{} corpus answers flagged or changed:\n{}", bad.len(), bad.join("\n"));
+        // nearest-window guess: flagged, and the leaf becomes unknown.* (reads as missing)
+        let t = "Hold it as card testing when the account made 1 or more outgoing payments in the 45 minutes before this one.";
+        let near = json!({"when":{"fact":"f.out_cnt_60m","op":"gte","value":1},"decision":"HOLD","reason":"CARD_TESTING","freeze":false,"stop":false});
+        let (c, e) = check(t, &near.to_string()).unwrap();
+        assert!(e.unwrap().contains("60-unit window"));
+        assert_eq!(c.when["fact"], "unknown.out_cnt_60m");
+        let invented = json!({"when":{"fact":"f.out_cnt_45m","op":"gte","value":1},"decision":"HOLD","reason":"CARD_TESTING","freeze":false,"stop":false});
+        assert!(check(t, &invented.to_string()).unwrap().1.unwrap().contains("not a keyword"));
+        let dropped = json!({"when":{"fact":"event.amount","op":"gte","value":1},"decision":"HOLD","reason":"CARD_TESTING","freeze":false,"stop":false});
+        assert!(check(t, &dropped.to_string()).unwrap().1.unwrap().contains("number 45"));
     }
 }

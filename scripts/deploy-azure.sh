@@ -38,6 +38,13 @@ if [ -z "${LOCATION:-}" ]; then
   echo "created $APP in $LOCATION (saved to .deploy)"
 fi
 
+# Azure OpenAI primary lane (resource name in .aoai; key fetched, never printed)
+if [ -f .aoai ]; then
+  read -r AON _ < .aoai
+  az webapp config appsettings set -g $RG -n $APP -o none --settings \
+    "AZURE_OPENAI_ENDPOINT=https://$AON.openai.azure.com" AZURE_OPENAI_DEPLOYMENT=mini \
+    "AZURE_OPENAI_KEY=$(az cognitiveservices account keys list -n $AON -g rg-hack --query key1 -o tsv)"
+fi
 az webapp deploy -g $RG -n $APP --src-path dist/api.zip --type zip --restart true -o none
 URL="https://$APP.azurewebsites.net"
 for _ in $(seq 60); do curl -sf "$URL/health" >/dev/null && break; sleep 3; done
