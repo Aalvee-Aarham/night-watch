@@ -23,6 +23,33 @@ use tower_http::catch_panic::CatchPanicLayer;
 type Shared = Arc<Mutex<Night>>;
 static NIGHTS: LazyLock<SyncMutex<HashMap<String, Shared>>> = LazyLock::new(Default::default);
 
+/// Requests per night queued on its lock. One of them may carry the "missing" seq, so a gap is never
+/// given up while any is waiting: slow journal I/O on /home or a rule compile holding the lock must not
+/// turn an on-time request into STALE_SEQ (seen on prod in a 30-request rush).
+static WAITING: LazyLock<SyncMutex<HashMap<String, usize>>> = LazyLock::new(Default::default);
+struct Waiting(String);
+impl Waiting {
+    fn new(sid: &str) -> Self {
+        *WAITING.lock().entry(sid.to_string()).or_default() += 1;
+        Waiting(sid.to_string())
+    }
+}
+impl Drop for Waiting {
+    // also runs if the client disconnects while queued (the handler future is dropped)
+    fn drop(&mut self) {
+        let mut m = WAITING.lock();
+        if let Some(c) = m.get_mut(&self.0) {
+            *c -= 1;
+            if *c == 0 {
+                m.remove(&self.0);
+            }
+        }
+    }
+}
+fn someone_waiting(sid: &str) -> bool {
+    WAITING.lock().get(sid).is_some_and(|c| *c > 0)
+}
+
 pub fn router() -> Router {
     Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
@@ -76,7 +103,10 @@ async fn decide(body: Bytes) -> Response {
     };
     let seq = ev.seq;
     let rx = {
-        let mut n = shared.clone().lock_owned().await;
+        let mut n = {
+            let _queued = Waiting::new(&ev.session);
+            shared.clone().lock_owned().await
+        };
         if n.unknown_account(&ev) {
             return fail(400, "UNKNOWN_ACCOUNT");
         }
@@ -182,7 +212,8 @@ async fn drain(n: &mut Night) {
         }
         let oldest = n.pending.values().map(|p| p.at).min();
         match (oldest, n.pending.keys().next().copied()) {
-            (Some(at), Some(first)) if at.elapsed() >= n.gap => n.next_seq = first, // give up the gap
+            // give up the gap, unless a request for this night is still queued on the lock
+            (Some(at), Some(first)) if at.elapsed() >= n.gap && !someone_waiting(&n.sid) => n.next_seq = first,
             _ => break,
         }
     }
@@ -192,7 +223,8 @@ fn arm_timer(shared: &Shared, n: &mut Night) {
     let Some(at) = n.pending.values().map(|p| p.at).min() else {
         return;
     };
-    let due = at + n.gap + Duration::from_millis(2);
+    // already overdue (a queued request held the gap open): re-check shortly instead of spinning
+    let due = (at + n.gap + Duration::from_millis(2)).max(Instant::now() + Duration::from_millis(20));
     if n.timer.is_some_and(|t| t <= due && t > Instant::now()) {
         return; // an earlier timer will re-arm
     }
@@ -236,20 +268,63 @@ fn journal_path(sid: &str) -> std::path::PathBuf {
     std::path::Path::new(&dir).join(format!("{safe}-{h:016x}.jsonl"))
 }
 
+/// Append one reply to the night's journal. A single background writer does the I/O in arrival order,
+/// batching lines and opening each file once per batch: /home on App Service is slow network storage,
+/// and writing inline under the night lock serialised a 30-request rush to ~2 s (seen on prod).
+/// ponytail: a crash within milliseconds of a reply can lose that last line; restarts are rare after the freeze.
 fn journal(sid: &str, raw: &Value, reply: &Reply) {
+    type Line = (std::path::PathBuf, String);
+    static WRITER: LazyLock<Option<tokio::sync::mpsc::UnboundedSender<Line>>> = LazyLock::new(|| {
+        let rt = tokio::runtime::Handle::try_current().ok()?;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Line>();
+        rt.spawn(async move {
+            while let Some(first) = rx.recv().await {
+                let mut batch = vec![first];
+                while let Ok(more) = rx.try_recv() {
+                    batch.push(more);
+                }
+                let _ = tokio::task::spawn_blocking(move || write_lines(batch)).await;
+            }
+        });
+        Some(tx)
+    });
+    let line = (journal_path(sid), json!({"raw": raw, "status": reply.0, "body": reply.1}).to_string());
+    match WRITER.as_ref() {
+        Some(tx) => {
+            if let Err(e) = tx.send(line) {
+                write_lines(vec![e.0]);
+            }
+        }
+        None => write_lines(vec![line]), // no runtime (tests)
+    }
+}
+
+fn write_lines(batch: Vec<(std::path::PathBuf, String)>) {
     use std::io::Write;
-    let p = journal_path(sid);
-    let line = json!({"raw": raw, "status": reply.0, "body": reply.1}).to_string();
-    let write = move || {
+    let mut by_file: Vec<(std::path::PathBuf, String)> = vec![];
+    for (p, l) in batch {
+        match by_file.iter_mut().find(|(q, _)| *q == p) {
+            Some((_, buf)) => {
+                buf.push_str(&l);
+                buf.push('\n');
+            }
+            None => by_file.push((p, l + "\n")),
+        }
+    }
+    for (p, buf) in by_file {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
-            let _ = writeln!(f, "{line}");
+            let _ = f.write_all(buf.as_bytes());
         }
-    };
-    // Synchronous on purpose: the reply is journaled before it is sent.
-    off_runtime(write);
+        // test knob: emulate App Service's slow network /home locally (0 = off, the default)
+        static DELAY: LazyLock<u64> =
+            LazyLock::new(|| std::env::var("JOURNAL_DELAY_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(0));
+        if *DELAY > 0 {
+            std::thread::sleep(Duration::from_millis(*DELAY));
+        }
+    }
 }
 
 /// Run blocking file I/O without stalling other nights: /home on App Service is network storage and
