@@ -32,7 +32,7 @@ So the freeze is **discipline, not enforcement**. Every teammate must follow the
 **Never do any of these:**
 - `az webapp deploy`, `az webapp restart`, `az webapp stop/start`, `az webapp config ...` or `appsettings set`, or `bash scripts/deploy-azure.sh`;
 - portal clicks on the app ("Restart", "Configuration", "Scale up", "Deployment Center");
-- commits or pushes to `main` (the repo is graded as of submission; nothing deploys from git, because no `.github/workflows` exist and deploys are zip pushes, but don't push anyway);
+- **any commit or push, on any branch.** PS §4 says "No redeploys or commits after this". The repo has no `.github/workflows`, and deploys are zip pushes. The App Service Deployment Center wasn't checked: the owner runs the read-only check `az webapp deployment source show -g rg-hack -n hackapi-0575530484`, which must show no `repoUrl`;
 - rotating or revoking the Groq/Gemini keys stored in app settings: the service compiles new rule texts live during the evaluation;
 - deleting `rg-hack` or anything inside it, or letting the Azure for Students credit run out (check the balance before 22:00).
 

@@ -14,9 +14,12 @@
 - `stress.py` got an HTTP error with a **non-JSON body** on a `SESSION_START`. A non-JSON body is an Azure front-end or proxy page, not our app, which always answers JSON.
 - `adversary_nights.py` got **no response at all** on 4 consecutive requests (`status None`).
 - From about 19:18 on, everything passed: stress 11/11, adversary 225/225, nightsim 15/15 twice.
-- Most likely cause: a redeploy or restart by a teammate (main was updated at 19:00), or an App Service platform recycle.
-- If it happened during the evaluation, PS §5.1 says every check on those events fails.
-- **Action for the owner, read-only:** in the Azure portal, look at the app's Activity log and Deployment Center history around 13:15 UTC, or run `az webapp log deployment list -g rg-hack -n hackapi-0575530484`. If nobody deployed or restarted, it was the platform. Then it can happen again during the 48 hours, and the journal is our only protection.
+- If it happens during the evaluation, PS §5.1 says every check on those events fails.
+- Three possible causes; the owner should rule them out, in this order, before the freeze:
+  1. **A teammate's deploy or restart** (main was updated at 19:00). Check the Activity log and Deployment Center history around 13:15 UTC, or run `az webapp log deployment list -g rg-hack -n hackapi-0575530484`.
+  2. **Our process died**: OOM, an abort, or a crash the panic handler doesn't catch. This is the dangerous one, because grader load could trigger it again. Check: Log stream or `az webapp log download -g rg-hack -n hackapi-0575530484`. Look for a container exit/start or a `listening on :8080` line around 13:15 UTC.
+  3. **An App Service platform recycle.** That can happen again during the 48 hours; the journal is our only protection.
+- All of these checks are read-only.
 
 **F3. The prod restart test is not done; only the local one is.**
 - Locally, kill and restart recovery passes, and `/health` is back in 119 ms. A control run with an empty journal fails, so the test does discriminate.
@@ -55,3 +58,7 @@
 **F10. The issue's 2 s latency bar is ours, not the grader's.**
 - PS §12 enforces 8 s per `/decide`. The 2 s bar (issue #1 Part C) is a useful early warning.
 - Failing it from a home connection (F1) is not a prod bug.
+
+**F11. README §3 describes an older compiler.**
+- It says 2 lanes plus tie-breakers. The code (`9954c8e`) has 8 lanes asked in parallel pairs, and a template cache that retargets numbers and quoted values without an LLM call.
+- `docs/video_script.md` follows the code. README §3 should be updated before 22:00, if anyone has time; it's a docs-only change.

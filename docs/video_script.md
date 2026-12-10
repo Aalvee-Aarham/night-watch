@@ -42,17 +42,19 @@ Duplicates get the byte-identical stored reply, even after a rules update. The s
 
 APPROVE debits, HOLD reserves, and analyst verdicts later release or capture the hold. INTERNAL transfers credit the receiver. Each night has its own lock, so a 30-request rush on one account resolves exactly as if it were sequential."
 
-## 2:05 – 2:45 · The LLM ensemble, checks and cache
-**[Show]** README §3.
+## 2:05 – 2:45 · The LLM ensemble, checks and template cache
+**[Show]** `api/src/compiler.rs` (`compile_uncached`, `from_template`) and the `DEFAULT_LANES` list in `llm.rs`.
 
-"Rules arrive as spoken English. Two different model families compile each text in parallel. We canonicalise both trees, and if they agree, we accept. If not, tie-breaker models run until two agree.
+"Rules arrive as spoken English. We have eight model lanes across Groq and Gemini: `gpt-oss-120b`, Gemini 3.5 Flash, Qwen and others. They're asked **in parallel pairs**, in priority order. Every answer is canonicalised, and the first time two answers agree, we accept that tree. If no two agree within the 6.5 s deadline, we take the highest-priority valid answer.
 
-Deterministic checks then reject any tree with:
+Every answer passes deterministic checks first. A tree is rejected if it has:
 - a bad operator or enum;
 - a number that isn't in the text;
 - a missing quoted literal.
 
-Unknown concepts compile to always-missing facts, never to the nearest keyword. Each unique text is compiled once and cached on disk, so repeats are instant. A rule that fails is retried in the background, and we never return 422."
+Unknown concepts compile to always-missing facts, never to the nearest keyword.
+
+Then there's the **template cache**. The desk reuses the same sentence with different thresholds. So we key each text with its numbers and quoted values blanked out. A new text that matches a compiled one is retargeted, swapping in the new values, with **no LLM call**. If any value is ambiguous, it falls back to the ensemble. Every compiled text is cached on disk and compiled once, even under concurrent nights. A rule that fails is retried in the background, and we never return 422."
 
 ## 2:45 – 3:05 · Restart journal
 **[Show]** README "Restart safety".
