@@ -7,6 +7,8 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 cd "$(dirname "$0")/.."
 [ -f .frozen ] && { echo "FROZEN: deployment locked until results ($(cat .frozen)). Refusing to deploy."; exit 1; }
+# .frozen is gitignored (one machine only); this committed check stops every machine after the deadline (PS §4).
+[ "$(date +%s)" -ge "$(date -d '2026-12-10T22:00:00+06:00' +%s)" ] && { echo "PAST DEADLINE (10 Dec 22:00 BST): deploying now scores zero. Refusing."; exit 1; }
 [ -f .deploy ] && source .deploy
 RG=${RG:-rg-hack}; PLAN=${PLAN:-plan-hack}; SKU=${SKU:-B1}
 APP=${APP:-hackapi-$(date +%s | tail -c 6)$RANDOM}

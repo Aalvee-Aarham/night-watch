@@ -463,9 +463,15 @@ def write_compiled_cache():
                 rs = e.get("rules") or e.get("config", {}).get("rules")
                 for r in (rs or {}).get("rules", []):
                     rules[r["text"]] = by_id[r["id"]]
+    # The server ignores cache lines whose "p" is not the hash of its prompt (api/src/compiler.rs prompt_hash,
+    # FNV-1a 64 over prompt.txt), so stamp the current one. Re-run this after any prompt change.
+    h = 0xcbf29ce484222325
+    with open(os.path.join(root, "api", "src", "prompt.txt"), "rb") as fh:
+        for b in fh.read():
+            h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
     with open(os.path.join(OUT, "..", "compiled_rules.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
         for text, rule in rules.items():
-            fh.write(json.dumps({"text": text, "rule": rule}, ensure_ascii=False) + "\n")
+            fh.write(json.dumps({"text": text, "p": f"{h:016x}", "rule": rule}, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
