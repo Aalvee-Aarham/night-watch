@@ -8,3 +8,4 @@ env
 llm_cache.jsonl
 .deploy
 .frozen
+__pycache__/
