@@ -105,7 +105,7 @@ fn valid_cond(c: &Value, depth: usize) -> bool {
 }
 
 /// Canonical form for comparing two compilations: flatten nested all/all, any/any, unwrap singletons, sort children.
-fn canon(c: &Value) -> Value {
+pub(crate) fn canon(c: &Value) -> Value {
     let o = match c.as_object() {
         Some(o) => o,
         None => return c.clone(),
@@ -354,7 +354,14 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
         eprintln!("compile: no agreement, using highest-priority answer: {text}");
     }
     votes.sort_by_key(|(i, _)| *i);
-    votes.into_iter().next().map(|(_, c)| c)
+    if let Some((_, c)) = votes.into_iter().next() {
+        return Some(c);
+    }
+    // No lane answered (none configured, all rate limited, or all failed): the deterministic
+    // parser (#4) still compiles the common shapes, so the rule runs instead of being skipped.
+    let v = crate::fallback::parse(text);
+    eprintln!("compile: no lane answered, fallback parser {}", if v.is_some() { "ok" } else { "gave up" });
+    v
 }
 
 // ---------- template reuse: same sentence, different numbers / quoted values ----------
