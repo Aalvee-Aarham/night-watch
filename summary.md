@@ -68,6 +68,20 @@ Output is one PASS/FAIL line per night. Each failure shows `seq`, the delivery i
 Rule texts use very simple English that follows the conventions in Rule Language §1.7. Each night is built so that at most one rule can match any event.
 
 ## Verification done
-- `py -3 tools/test_nightsim.py` passes. The oracle passes 14/14 nights (Night 0 plus 13 synthetic). The corrupted expectation fails as expected, and the lint catches the bad duplicate. The self-test covers about 170 requests and takes about 10 s.
-- `--lint` is clean on all 14 files.
-- **Not done: a run against our own service.** `/decide` is not implemented yet: `api/` is still the template with demo routes, and Rust/cargo is not installed on this machine. So the "passes Night 0" and "post failures against our server" items of the issue are still open. See issues.md.
+- **Self-test:** `py -3 tools/test_nightsim.py` passes.
+  - The oracle passes every night: Night 0, my 13, and the teammate's `t01_ledger`.
+  - The corrupted expectation fails as expected, and the lint catches the bad duplicate.
+- **Lint:** `--lint` is clean on all files.
+- **Against the real engine:** `origin/main` @ `327da34`, release build, local, port 18080.
+  - **Without LLM keys** (no `env` file on this machine), 6/15 pass: 02, 04, 05, 11, 12, 13. Every night with rules fails, because nothing compiles and no rule ever matches. That's expected, not an engine bug.
+  - **With the rules compiled by hand,** 15/15 pass, including Night 0. I started the server with `RULES_CACHE` pointing at a copy of `tests/compiled_rules.jsonl`. Night 0's compiled rules are the published RL §1.7 answer.
+  - I repeated the run 5× with `--parallel 15`: 15/15 every time, `/decide` p50 about 7 ms and p99 155–190 ms. The p99 comes from out-of-order waves waiting up to 100 ms for the missing seq.
+- **No engine fixes were needed.** No night found a bug in ordering, idempotency, ledger, concurrency or validation.
+- **Not covered:** live LLM rule compilation. With a real `env`, run nightsim without `RULES_CACHE`; any new failure is then a compile problem (issue #2), not the engine.
+
+To test the engine without an LLM:
+```
+RULES_CACHE=$PWD/tests/compiled_rules.jsonl PORT=18080 api/target/release/api   # use a copy if you will compile live
+py -3 tools/nightsim.py --url http://127.0.0.1:18080 problem_set/Night_Watch_Night_0.json tests/nights/*.json
+```
+`tests/compiled_rules.jsonl` is written by `tools/make_nights.py`: every rule text of the nights, compiled by hand.

@@ -25,6 +25,9 @@ SIM60 = ("If the customer's SIM was swapped 60 minutes ago or less, decline it a
          "check any further rules.")
 FRAUD_PAYEE = ("If the bank's analysts have confirmed the payee as a fraudster, decline it as mule activity, and "
                "don't check any further rules.")
+DEC70 = "If the amount is 70000 Taka or more, decline it as an account takeover, and don't check any further rules."
+FRZ20 = ("If the amount is 20000 Taka or more, decline it as an account takeover, freeze the account, and don't "
+         "check any further rules.")
 
 
 def hold_from(n, reason="a social engineering scam"):
@@ -275,9 +278,7 @@ def n05_validation():
 def n06_ledger():
     S, n = "S-LED", Night("N06-ledger")
     n.add(start(S, [("A-210", 100000), ("A-211", 20000)],
-                ruleset("R-1", ("R-DEC", 10, "If the amount is 70000 Taka or more, decline it as an account "
-                                             "takeover, and don't check any further rules."),
-                        ("R-HOLD", 20, hold_from(30000)))), ACK, "PS §8.2")
+                ruleset("R-1", ("R-DEC", 10, DEC70), ("R-HOLD", 20, hold_from(30000)))), ACK, "PS §8.2")
     n.add(transfer(S, 2, 5, "A-210", 75000), res("DECLINE", "ACCOUNT_TAKEOVER", 100000, ["R-DEC"], {}),
           "PS §10.1: DECLINE changes nothing")
     n.add(transfer(S, 3, 10, "A-210", 10000), ok(90000, {}), "PS §10.1: APPROVE debits")
@@ -358,9 +359,7 @@ def n09_verdicts():
 
 def n10_freeze():
     S, n = "S-FRZ", Night("N10-freeze")
-    n.add(start(S, [("A-250", 100000)], ruleset("R-1", ("R-FRZ", 10, "If the amount is 20000 Taka or more, decline "
-                                                "it as an account takeover, freeze the account, and don't check "
-                                                "any further rules."))), ACK, "PS §8.2")
+    n.add(start(S, [("A-250", 100000)], ruleset("R-1", ("R-FRZ", 10, FRZ20))), ACK, "PS §8.2")
     frozen = lambda bal: res("DECLINE", "ACCOUNT_FROZEN", bal)
     n.add(transfer(S, 2, 5, "A-250", 5000), ok(95000, {}), "below 20000")
     n.add(transfer(S, 3, 10, "A-250", 25000), res("DECLINE", "ACCOUNT_TAKEOVER", 95000, ["R-FRZ"], {}, "A-250"),
@@ -420,10 +419,60 @@ def n13_concurrent_duplicates():
     n.save("13_concurrent_duplicates.json")
 
 
+def leaf(fact, op, value):
+    return {"fact": fact, "op": op, "value": value}
+
+
+def write_compiled_cache():
+    """tests/compiled_rules.jsonl: every rule text of the nights, compiled by hand (RL §1). Start the server with
+    RULES_CACHE pointing at it to test the engine without an LLM: nights then fail only on engine bugs."""
+    amt = lambda n: leaf("event.amount", "gte", n)
+    out = lambda when, d, r, stop, freeze=False: {"when": when, "decision": d, "reason": r, "freeze": freeze,
+                                                   "stop": stop}
+    sim60 = leaf("f.mins_since_sim_swap", "lte", 60)
+    is_new = leaf("counterparty.is_new", "eq", True)
+    rules = {
+        BIG50: out(amt(50000), "DECLINE", "ACCOUNT_TAKEOVER", True),
+        NEW_HOLD: out(is_new, "HOLD", "SOCIAL_ENGINEERING_SCAM", False),
+        ALL_MULE: out(amt(1), "DECLINE", "MULE_ACTIVITY", True),
+        SIM60: out(sim60, "DECLINE", "ACCOUNT_TAKEOVER", True),
+        FRAUD_PAYEE: out(leaf("counterparty.confirmed_fraud", "eq", True), "DECLINE", "MULE_ACTIVITY", True),
+        DEC70: out(amt(70000), "DECLINE", "ACCOUNT_TAKEOVER", True),
+        FRZ20: out(amt(20000), "DECLINE", "ACCOUNT_TAKEOVER", True, freeze=True),
+        hold_from(30000): out(amt(30000), "HOLD", "SOCIAL_ENGINEERING_SCAM", False),
+        hold_from(1, "mule activity"): out(amt(1), "HOLD", "MULE_ACTIVITY", False),
+        hold_from(1000): out(amt(1000), "HOLD", "SOCIAL_ENGINEERING_SCAM", False),
+        hold_from(10000): out(amt(10000), "HOLD", "SOCIAL_ENGINEERING_SCAM", False),
+    }
+    # Night 0 (P-03): both texts of R-ATO-02 and R-ATO-03 compile to RL §1.7's published answer
+    ato02 = out({"all": [sim60, is_new, {"any": [amt(50000), leaf("f.out_count_10m", "gte", 1)]}]},
+                "DECLINE", "ACCOUNT_TAKEOVER", True, freeze=True)
+    ato03 = out({"all": [leaf("f.failed_logins_45m", "gte", 2), sim60]}, "HOLD", "ACCOUNT_TAKEOVER", False)
+    # tests/nights/t01_ledger.json (teammate's night), by rule id
+    t01 = {"R1": out(amt(50000), "DECLINE", "ACCOUNT_TAKEOVER", True, freeze=True),
+           "R2": out(amt(20000), "HOLD", "MULE_ACTIVITY", False),
+           "R3": out(leaf("event.memo", "contains_any", ["gift"]), "HOLD", "SOCIAL_ENGINEERING_SCAM", False),
+           "R4": out(leaf("f.out_count_10m", "gte", 2), "HOLD", "MULE_ACTIVITY", False),
+           "R5": out(amt(1), "DECLINE", "CARD_TESTING", True)}
+    by_id = {"R-ATO-02": ato02, "R-ATO-03": ato03, **t01}
+    root = os.path.join(OUT, "..", "..")
+    for f in ("problem_set/Night_Watch_Night_0.json", "tests/nights/t01_ledger.json"):
+        with open(os.path.join(root, f), encoding="utf-8") as fh:
+            for d in json.load(fh)["deliveries"]:
+                e = d.get("event", {})
+                rs = e.get("rules") or e.get("config", {}).get("rules")
+                for r in (rs or {}).get("rules", []):
+                    rules[r["text"]] = by_id[r["id"]]
+    with open(os.path.join(OUT, "..", "compiled_rules.jsonl"), "w", encoding="utf-8", newline="\n") as fh:
+        for text, rule in rules.items():
+            fh.write(json.dumps({"text": text, "rule": rule}, ensure_ascii=False) + "\n")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for fn in (n01_duplicates, n02_payload_mismatch, n03_out_of_order, n04_gap_timeout, n05_validation, n06_ledger,
                n07_insufficient_funds, n08_hold_capacity, n09_verdicts, n10_freeze, n11_isolation, n12_rush,
                n13_concurrent_duplicates):
         fn()
+    write_compiled_cache()
     print("wrote", OUT)
