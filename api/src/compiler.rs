@@ -11,6 +11,15 @@ use tokio::sync::OnceCell;
 
 const SYSTEM: &str = include_str!("prompt.txt");
 
+/// Cache entries are tied to the prompt version: a prompt fix invalidates old compilations.
+fn prompt_hash() -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in SYSTEM.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
 const OPS: [&str; 10] = [
     "eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains_any", "is_missing",
 ];
@@ -39,6 +48,9 @@ fn cache() -> &'static Cache {
         let mut done = HashMap::new();
         for l in std::fs::read_to_string(&file).unwrap_or_default().lines() {
             if let Ok(v) = serde_json::from_str::<Value>(l) {
+                if v["p"].as_str() != Some(prompt_hash().as_str()) {
+                    continue;
+                }
                 if let (Some(t), Ok(c)) = (
                     v["text"].as_str(),
                     serde_json::from_value::<Compiled>(v["rule"].clone()),
@@ -227,43 +239,151 @@ async fn ask_lane(i: usize, text: &str, deadline: Instant) -> Option<Compiled> {
     c
 }
 
-/// Ensemble: first two lanes in parallel; agree -> done; disagree -> tie-break lanes in order.
+/// Ensemble: available lanes in priority order, asked in parallel pairs, until two answers agree.
+/// No agreement by the deadline -> the highest-priority valid answer.
 async fn compile_uncached(text: &str) -> Option<Compiled> {
     let ms: u64 = std::env::var("COMPILE_DEADLINE_MS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(6500);
     let deadline = Instant::now() + Duration::from_millis(ms);
-    let n = lanes().len();
-    if n == 0 {
-        return None;
-    }
-    let (a, b) = tokio::join!(ask_lane(0, text, deadline), ask_lane(1, text, deadline));
-    let mut votes: Vec<Compiled> = [a, b].into_iter().flatten().collect();
-    if votes.len() == 2 && same(&votes[0], &votes[1]) {
-        return votes.pop();
-    }
-    for i in 2..n {
-        if Instant::now() + Duration::from_millis(800) >= deadline {
+    let order: Vec<usize> = (0..lanes().len()).filter(|&i| lanes()[i].available()).collect();
+    let mut votes: Vec<(usize, Compiled)> = vec![];
+    for pair in order.chunks(2) {
+        if Instant::now() + Duration::from_millis(900) >= deadline {
             break;
         }
-        if let Some(c) = ask_lane(i, text, deadline).await {
-            if votes.iter().any(|v| same(v, &c)) {
-                return Some(c);
+        let a = ask_lane(pair[0], text, deadline);
+        let b = async {
+            match pair.get(1) {
+                Some(&j) => ask_lane(j, text, deadline).await,
+                None => None,
             }
-            votes.push(c);
+        };
+        let (ra, rb) = tokio::join!(a, b);
+        for (i, r) in [(pair[0], ra), (pair.get(1).copied().unwrap_or(usize::MAX), rb)] {
+            if let Some(c) = r {
+                if votes.iter().any(|(_, v)| same(v, &c)) {
+                    return Some(c);
+                }
+                votes.push((i, c));
+            }
         }
     }
     if votes.len() > 1 {
-        eprintln!("compile: no agreement, using first lane's answer: {text}");
+        eprintln!("compile: no agreement, using highest-priority answer: {text}");
     }
-    votes.into_iter().next()
+    votes.sort_by_key(|(i, _)| *i);
+    votes.into_iter().next().map(|(_, c)| c)
+}
+
+// ---------- template reuse: same sentence, different numbers / quoted values ----------
+
+/// Text with every integer and every double-quoted literal replaced by a slot marker.
+fn template_key(t: &str) -> String {
+    let mut out = String::new();
+    let parts: Vec<&str> = t.split('"').collect();
+    for (i, p) in parts.iter().enumerate() {
+        if i % 2 == 1 {
+            out.push_str("\"$S\"");
+            continue;
+        }
+        let b = p.as_bytes();
+        let mut j = 0;
+        while j < b.len() {
+            if b[j].is_ascii_digit() {
+                while j < b.len() && b[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if out.ends_with('-') && !out.ends_with("--") {
+                    out.pop(); // the sign belongs to the number
+                }
+                out.push('#');
+            } else {
+                let ch = p[j..].chars().next().unwrap_or(' ');
+                out.push(ch);
+                j += ch.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+/// Map every value in `tree` from the old text's slots to the new text's slots.
+/// Gives up (None) if a value is ambiguous or a non-value slot (e.g. a window size) changed.
+fn retarget(old_text: &str, new_text: &str, tree: &Value) -> Option<Value> {
+    let (on, nn) = (text_numbers(old_text), text_numbers(new_text));
+    let (oq, nq) = (text_quotes(old_text), text_quotes(new_text));
+    if on.len() != nn.len() || oq.len() != nq.len() {
+        return None;
+    }
+    let mut used_n = vec![false; on.len()];
+    let mut used_q = vec![false; oq.len()];
+    fn walk(v: &Value, on: &[i128], nn: &[i128], oq: &[String], nq: &[String], un: &mut [bool], uq: &mut [bool], is_value: bool) -> Option<Value> {
+        Some(match v {
+            Value::Object(o) => {
+                let mut m = serde_json::Map::new();
+                for (k, x) in o {
+                    m.insert(k.clone(), walk(x, on, nn, oq, nq, un, uq, is_value || k == "value")?);
+                }
+                Value::Object(m)
+            }
+            Value::Array(a) => Value::Array(a.iter().map(|x| walk(x, on, nn, oq, nq, un, uq, is_value)).collect::<Option<_>>()?),
+            Value::Number(_) if is_value => {
+                let x = v.as_i64().map(i128::from)?;
+                let pos: Vec<usize> = (0..on.len()).filter(|&i| on[i] == x).collect();
+                let targets: Vec<i128> = pos.iter().map(|&i| nn[i]).collect();
+                if pos.is_empty() || targets.iter().any(|t| *t != targets[0]) {
+                    return None;
+                }
+                pos.iter().for_each(|&i| un[i] = true);
+                json!(targets[0] as i64)
+            }
+            Value::String(s) if is_value => {
+                let pos: Vec<usize> = (0..oq.len()).filter(|&i| &oq[i] == s).collect();
+                if pos.is_empty() {
+                    return Some(v.clone()); // enum value, not a quoted literal
+                }
+                let targets: Vec<&String> = pos.iter().map(|&i| &nq[i]).collect();
+                if targets.iter().any(|t| *t != targets[0]) {
+                    return None;
+                }
+                pos.iter().for_each(|&i| uq[i] = true);
+                json!(targets[0])
+            }
+            _ => v.clone(),
+        })
+    }
+    let out = walk(tree, &on, &nn, &oq, &nq, &mut used_n, &mut used_q, false)?;
+    // every slot that is not a value (window sizes, "60+" bands...) must be unchanged
+    if (0..on.len()).any(|i| !used_n[i] && on[i] != nn[i]) || (0..oq.len()).any(|i| !used_q[i] && oq[i] != nq[i]) {
+        return None;
+    }
+    Some(out)
+}
+
+fn from_template(text: &str) -> Option<Compiled> {
+    let key = template_key(text);
+    let done = cache().done.lock();
+    for (t, c) in done.iter() {
+        if template_key(t) == key {
+            if let Some(when) = retarget(t, text, &c.when) {
+                return Some(Compiled { when: canon(&when), ..c.clone() });
+            }
+        }
+    }
+    None
 }
 
 pub async fn compile_text(text: &str) -> Option<Compiled> {
     let c = cache();
     if let Some(r) = c.done.lock().get(text) {
         return Some(r.clone());
+    }
+    if let Some(r) = from_template(text) {
+        eprintln!("compile: template hit");
+        c.done.lock().insert(text.to_string(), r.clone());
+        return Some(r);
     }
     let flight = c.flights.lock().entry(text.to_string()).or_default().clone();
     let r = flight
@@ -276,7 +396,7 @@ pub async fn compile_text(text: &str) -> Option<Compiled> {
                     .append(true)
                     .open(&c.file)
                 {
-                    let _ = writeln!(f, "{}", json!({"text": text, "rule": rule}));
+                    let _ = writeln!(f, "{}", json!({"p": prompt_hash(), "text": text, "rule": rule}));
                 }
             }
             r
@@ -354,5 +474,15 @@ mod tests {
         let a = canon(&json!({"all":[{"all":[{"fact":"b","op":"eq","value":1}]},{"fact":"a","op":"eq","value":2}]}));
         let b = canon(&json!({"all":[{"fact":"a","op":"eq","value":2},{"fact":"b","op":"eq","value":1}]}));
         assert_eq!(a, b);
+        let t1 = r#"If the amount is 50000 Taka or more and 1 or more payments in the 10 minutes before, and memo has "gift", hold"#;
+        let t2 = r#"If the amount is 70000 Taka or more and 2 or more payments in the 10 minutes before, and memo has "prize", hold"#;
+        let t3 = r#"If the amount is 70000 Taka or more and 2 or more payments in the 15 minutes before, and memo has "prize", hold"#;
+        assert_eq!(template_key(t1), template_key(t2));
+        let tree = json!({"all":[{"fact":"event.amount","op":"gte","value":50000},{"fact":"f.out_count_10m","op":"gte","value":1},{"fact":"event.memo","op":"contains_any","value":["gift"]}]});
+        let got = retarget(t1, t2, &tree).unwrap();
+        assert_eq!(got, json!({"all":[{"fact":"event.amount","op":"gte","value":70000},{"fact":"f.out_count_10m","op":"gte","value":2},{"fact":"event.memo","op":"contains_any","value":["prize"]}]}));
+        assert!(retarget(t1, t3, &tree).is_none(), "window changed -> must not reuse");
+        let t4 = "If the amount is -5 or more";
+        assert_eq!(template_key(t4), "If the amount is # or more");
     }
 }

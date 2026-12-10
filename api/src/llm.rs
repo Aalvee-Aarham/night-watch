@@ -17,9 +17,7 @@ pub struct Lane {
     cool: Mutex<HashMap<usize, Instant>>,
 }
 
-const DEFAULT_LANES: &str = "groq|https://api.groq.com/openai/v1|GROQ_API_KEYS|openai/gpt-oss-120b|{\"reasoning_effort\":\"medium\"};\
-gemini|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.5-flash|{\"reasoning_effort\":\"low\"};\
-qwen|https://api.groq.com/openai/v1|GROQ_API_KEYS|qwen/qwen3.8-27b|{};\ngeminilite|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.5-flash-lite|{\"reasoning_effort\":\"low\"}";
+const DEFAULT_LANES: &str = "groq|https://api.groq.com/openai/v1|GROQ_API_KEYS|openai/gpt-oss-120b|{\"reasoning_effort\":\"medium\"};\ngemini|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.5-flash|{\"reasoning_effort\":\"low\"};\ngemini38|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.8-flash|{\"reasoning_effort\":\"low\"};\nqwen|https://api.groq.com/openai/v1|GROQ_API_KEYS|qwen/qwen3.8-27b|{};\ngemini37|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.7-flash|{\"reasoning_effort\":\"low\"};\noss20|https://api.groq.com/openai/v1|GROQ_API_KEYS|openai/gpt-oss-20b|{\"reasoning_effort\":\"medium\"};\ngeminilite|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.5-flash-lite|{\"reasoning_effort\":\"low\"};\ngeminilatest|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-flash-latest|{\"reasoning_effort\":\"low\"}";
 
 fn http() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
@@ -74,6 +72,13 @@ pub fn lanes() -> &'static Vec<Lane> {
 }
 
 impl Lane {
+    /// At least one key not cooling down (rate limited or dead).
+    pub fn available(&self) -> bool {
+        let now = Instant::now();
+        let c = self.cool.lock();
+        (0..self.keys.len()).any(|i| c.get(&i).is_none_or(|t| *t <= now))
+    }
+
     /// Up to 3 attempts on different keys before `deadline`. None on failure.
     pub async fn ask(&self, system: &str, user: &str, deadline: Instant) -> Option<String> {
         for _ in 0..3 {

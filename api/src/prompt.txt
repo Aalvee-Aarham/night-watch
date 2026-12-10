@@ -41,7 +41,19 @@ OUTCOME words:
   stop: true if "don't check any further rules"; false if "keep checking the rest".
 
 KEYWORDS (use exactly one keyword per phrase; the phrase names it by meaning).
-Event fields (the current event): event.type, event.amount, event.account_id, event.customer.id, event.customer.segment, event.customer.age_band, event.customer.account_age_days (days since account opened), event.customer.last_active_days (days since last active before tonight), event.customer.avg_monthly_out (average monthly outgoing amount), event.customer.home_geo (usual city/district), event.geo (where this event was made), event.device_id, event.rail, event.memo (free text the customer wrote), event.counterparty.account_id, event.counterparty.bank, event.counterparty.name, event.counterparty.first_seen, event.agent_id (MFS agent), event.card_id, event.merchant.id, event.merchant.category (what the merchant sells), event.merchant.country, event.entry_mode, event.biller_category (kind of bill), event.source (who paid the salary), event.source_country (where the remittance came from), event.success (whether the login worked), event.old_device_id, event.new_device_id, event.method (how the password was reset), event.beneficiary.account_id, event.beneficiary.bank, event.beneficiary.name, event.ref_seq, event.verdict.
+Event fields (read from the CURRENT event; rules only ever run on money-out events: transfers, MFS cash-outs, card payments, bill payments):
+  event.type (the event type), event.amount (the amount in Taka), event.account_id (the customer's own account)
+  event.customer.id, event.customer.segment, event.customer.age_band, event.customer.account_age_days (days since the account was opened),
+  event.customer.last_active_days (days since the customer was last active before tonight), event.customer.avg_monthly_out (average monthly outgoing amount),
+  event.customer.home_geo (the customer's usual city or district)
+  event.geo (where this event was made), event.device_id (the device used), event.rail (the transfer rail), event.memo (free text the customer wrote on a transfer or MFS cash-out)
+  event.counterparty.account_id / event.counterparty.bank / event.counterparty.name / event.counterparty.first_seen: the PAYEE of a transfer ("the payee's account/bank/name"). "payee" in a rule about a payment always means counterparty.
+  event.agent_id (the MFS agent who paid the cash out), event.card_id (the card used)
+  event.merchant.id / event.merchant.category (what the merchant sells) / event.merchant.country, event.entry_mode (ONLINE or POS)
+  event.biller_category (what kind of bill), event.source (who paid the salary), event.source_country (where a remittance came from)
+  event.success (whether a login worked), event.old_device_id, event.new_device_id, event.method (how a password was reset)
+  event.beneficiary.account_id / .bank / .name: ONLY for "the account/bank/name SAVED as a payee (beneficiary add)" — never for the payee of a transfer
+  event.ref_seq, event.verdict (analyst verdict)
 Built-in facts:
   account.balance: what the customer could still spend from the account just before this event (available balance)
   txn.hour: the hour a clock in Dhaka showed when it happened, 0-23
