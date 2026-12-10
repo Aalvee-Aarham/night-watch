@@ -52,6 +52,331 @@ HTTP (axum) ──► validate.rs ──► routes.rs (per-night ordering) ─�
 ### Restart safety
 Every stored reply is appended to `/home/nights/<session>.jsonl` (Azure's persistent storage). If the process restarts mid-night, the first event for an unknown session rebuilds it from the journal: state is recomputed, and stored replies are reused verbatim for duplicates. Compiled rules also persist in `/home/rules_cache.jsonl`, so a restart needs no LLM calls. Tested by killing the server mid-night: the second half of the night still matched exactly.
 
+## Architecture diagrams
+
+Rendered by GitHub from Mermaid. Every box traces to `api/src`, `RULES.md` or `scripts/`.
+
+### 1. System architecture
+
+```mermaid
+flowchart LR
+  G["Grader<br/>simulated banking nights"]
+  subgraph HTTP["HTTP layer: axum on tokio"]
+    R["Router<br/>/health, /decide, /debug/compile"]
+    V["validate.rs<br/>exact 400 codes"]
+  end
+  subgraph CORE["Per-night core"]
+    O["routes.rs<br/>seq buffer, gap timer, dedup"]
+    N["night.rs<br/>ledger and decision pipeline"]
+    E["engine.rs<br/>facts, 49 features, operators"]
+  end
+  subgraph RC["Rule compiler"]
+    C["compiler.rs<br/>cache, ensemble vote, checks"]
+    L["llm.rs<br/>lanes with rotated keys"]
+  end
+  subgraph EXT["LLM providers"]
+    GQ["Groq<br/>gpt-oss-120b, qwen"]
+    GM["Google Gemini<br/>3.5-flash, flash-lite"]
+    AZ["Azure OpenAI<br/>(wired, not configured)"]
+  end
+  J[("Night journals<br/>nights/*.jsonl")]
+  RCF[("Rule cache<br/>rules_cache.jsonl")]
+  G -- "POST /decide" --> R
+  R --> V
+  V --> O
+  R -- "/debug/compile" --> C
+  O -- "events in seq order" --> N
+  N --> E
+  O -- "SESSION_START, RULES_UPDATE" --> C
+  N -. "cached lookup" .-> C
+  C --> L
+  L --> GQ
+  L --> GM
+  L -. "optional" .-> AZ
+  O -- "append each reply" --> J
+  J -. "rebuild after restart" .-> O
+  C -- "persist" --> RCF
+```
+
+### 2. Module layering and dependency direction
+
+```mermaid
+flowchart TB
+  subgraph ENTRY["Entry"]
+    MAIN["main.rs<br/>env file, bind port, serve"]
+  end
+  subgraph WEB["HTTP and ordering"]
+    ROUTES["routes.rs<br/>handlers, seq buffer, journal"]
+    ERR["error.rs<br/>error bodies"]
+  end
+  subgraph DOMAIN["Domain"]
+    NIGHT["night.rs<br/>bank state, pipeline"]
+    ENGINE["engine.rs<br/>features, rule evaluation"]
+    VALID["validate.rs<br/>event parsing"]
+  end
+  subgraph COMP["Rule compilation"]
+    COMPILER["compiler.rs<br/>English to condition tree"]
+    PROMPT["prompt.txt<br/>keyword table, phrasing rules"]
+    LLM["llm.rs<br/>OpenAI-compatible client"]
+  end
+  MAIN --> ROUTES
+  MAIN -- "lane list, cache size" --> LLM
+  ROUTES --> ERR
+  ROUTES --> VALID
+  ROUTES --> NIGHT
+  ROUTES --> COMPILER
+  NIGHT --> ENGINE
+  NIGHT --> VALID
+  NIGHT -- "cached rules" --> COMPILER
+  COMPILER --> ENGINE
+  COMPILER --> LLM
+  COMPILER -- "include_str" --> PROMPT
+  ENGINE --> VALID
+```
+
+### 3. Runtime sequence: out-of-order, duplicates and gap timeout
+
+```mermaid
+sequenceDiagram
+  participant G as Grader
+  participant R as routes.rs /decide
+  participant N as Night (per-night lock)
+  participant T as Gap timer
+  G->>R: seq 3 (arrives early)
+  R->>N: lock, seq 3 is ahead of next_seq 2
+  N->>N: hold seq 3 in pending buffer
+  R->>T: arm at oldest held + gap_timeout_ms
+  G->>R: seq 2
+  R->>N: lock, seq 2 is next
+  N->>N: drain: process seq 2, then seq 3
+  N-->>R: reply 2 and reply 3 (oneshot channels)
+  R-->>G: 200 reply for seq 2
+  R-->>G: 200 reply for seq 3
+  G->>R: seq 2 again
+  R->>N: already answered, same payload
+  R-->>G: byte-identical stored reply
+  alt a gap is never filled
+    T->>N: oldest held waited 1500 ms
+    N->>N: give up missing seq, process the held ones
+    G->>R: late copy of the missing seq
+    R-->>G: 409 STALE_SEQ
+  end
+```
+
+### 4. Admission gate for POST /decide
+
+```mermaid
+flowchart TD
+  A["POST /decide"] --> P{"Parses as JSON?"}
+  P -- "no" --> E1["400 MALFORMED_JSON"]
+  P -- "yes" --> V{"Fields valid?"}
+  V -- "no" --> E2["400 MISSING_FIELD,<br/>INVALID_FIELD or UNKNOWN_TYPE"]
+  V -- "yes" --> S{"SESSION_START?"}
+  S -- "yes" --> SS["New night: compile ruleset, ACK<br/>Repeat: stored reply or 409"]
+  S -- "no" --> K{"Night in memory?"}
+  K -- "no" --> RJ{"Journal on disk?"}
+  RJ -- "no" --> E3["400 UNKNOWN_SESSION"]
+  RJ -- "yes" --> RB["Rebuild night from journal"]
+  RB --> LK["Take per-night lock"]
+  K -- "yes" --> LK
+  LK --> UA{"Unknown account?"}
+  UA -- "yes" --> E4["400 UNKNOWN_ACCOUNT"]
+  UA -- "no" --> D{"Seq already answered?"}
+  D -- "yes" --> SAME{"Same payload,<br/>ignoring received_at?"}
+  SAME -- "yes" --> R1["Stored reply, byte-identical"]
+  SAME -- "no" --> E5["409 PAYLOAD_MISMATCH"]
+  D -- "no" --> ST{"Seq below next_seq?"}
+  ST -- "yes" --> E6["409 STALE_SEQ"]
+  ST -- "no" --> PD{"Same seq already held?"}
+  PD -- "different payload" --> E5
+  PD -- "same payload" --> W["Join its waiters"]
+  PD -- "no" --> H["Hold in seq buffer<br/>RULES_UPDATE: prewarm compile"]
+  H --> DR["Drain in order, arm gap timer"]
+  W --> DR
+  DR --> OUT{"Reply within 7.8 s?"}
+  OUT -- "yes" --> OK["200 decision"]
+  OUT -- "no" --> TO["503 TIMEOUT"]
+```
+
+### 5. Decision pipeline for one event (night.rs)
+
+```mermaid
+flowchart TD
+  IN["Event, in seq order"] --> TY{"Event type?"}
+  TY -- "SALARY_CREDIT,<br/>REMITTANCE_IN" --> MI["Credit balance<br/>APPROVE (also into frozen accounts)"]
+  TY -- "ANALYST_VERDICT" --> AV["Close the referenced hold,<br/>FRAUD marks payee confirmed"]
+  TY -- "other non-money" --> ACK["ACK"]
+  AV --> ACK
+  TY -- "TRANSFER, MFS_CASHOUT,<br/>CARD_TXN, BILL_PAY" --> FZ{"Account frozen?"}
+  FZ -- "yes" --> D1["DECLINE ACCOUNT_FROZEN"]
+  FZ -- "no" --> FU{"Available balance<br/>below amount?"}
+  FU -- "yes" --> D2["DECLINE INSUFFICIENT_FUNDS"]
+  FU -- "no" --> RU["Evaluate enabled rules in priority, id order<br/>a matched rule with stop ends evaluation"]
+  RU --> M{"Any rule matched?"}
+  M -- "no" --> DEF["Ruleset default decision"]
+  M -- "yes" --> SEV["Most severe wins: DECLINE, HOLD, APPROVE<br/>reasons de-duplicated, NONE dropped"]
+  DEF --> HC{"HOLD and this hour's<br/>hold capacity used up?"}
+  SEV --> HC
+  HC -- "yes" --> CAP["APPROVE HOLD_CAPACITY_EXCEEDED"]
+  HC -- "no" --> FR{"DECLINE with freeze?"}
+  CAP --> APPLY
+  FR -- "yes" --> FA["Freeze account, add FREEZE action"]
+  FR -- "no" --> APPLY{"Apply the decision"}
+  FA --> APPLY
+  APPLY -- "APPROVE" --> DEB["Debit, credit INTERNAL payee"]
+  APPLY -- "HOLD" --> HOLD["Debit, open a hold"]
+  APPLY -- "DECLINE" --> NOC["No balance change"]
+```
+
+### 6. Rule compiler: cache, ensemble and checks
+
+```mermaid
+flowchart TD
+  T["Rule text from SESSION_START<br/>or RULES_UPDATE"] --> X{"Exact text cached?"}
+  X -- "yes" --> DONE["Compiled rule"]
+  X -- "no" --> TP{"Same sentence, only numbers<br/>or quoted values differ?"}
+  TP -- "yes" --> RT["Retarget the cached tree<br/>(template hit, no LLM call)"]
+  RT --> DONE
+  TP -- "no" --> SF["Singleflight: one compile per text,<br/>other nights wait for it"]
+  SF --> PAIR["Ask the next two available lanes in parallel"]
+  PAIR --> CK["Check each answer: JSON shape, operators,<br/>decision and reason enums, no invented numbers,<br/>quoted literals kept, unknown concepts as unknown.*"]
+  CK --> AG{"Two valid answers agree<br/>in canonical form?"}
+  AG -- "yes" --> SAVE["Cache in memory,<br/>append to rules_cache.jsonl"]
+  SAVE --> DONE
+  AG -- "no" --> DL{"Lanes left and over 0.9 s<br/>before the 6.5 s deadline?"}
+  DL -- "yes" --> PAIR
+  DL -- "no" --> BEST{"Any valid answer?"}
+  BEST -- "yes" --> HP["Use the highest-priority lane's answer"]
+  HP --> SAVE
+  BEST -- "no" --> SKIP["Rule stays in the set but never matches<br/>background retry after 2, 5, 15, 30 s"]
+```
+
+### 7. Lifecycle of a seq within a night
+
+```mermaid
+stateDiagram-v2
+  [*] --> Expected
+  Expected --> Processed: arrives on its turn
+  Expected --> Held: arrives early
+  Expected --> GivenUp: gap timeout while later seqs wait
+  Held --> Processed: earlier gap filled or given up
+  Processed --> Processed: same payload, stored reply
+  Processed --> Processed: other payload, 409 PAYLOAD_MISMATCH
+  GivenUp --> GivenUp: late copy, 409 STALE_SEQ
+  Processed --> [*]
+  GivenUp --> [*]
+```
+
+### 8. Lifecycle of a hold
+
+```mermaid
+stateDiagram-v2
+  [*] --> Open: HOLD decision, amount debited from available balance
+  Open --> Released: ANALYST_VERDICT FRAUD
+  Open --> Captured: ANALYST_VERDICT LEGIT
+  Released --> [*]: amount returned, payee marked confirmed fraud
+  Captured --> [*]: stays debited, INTERNAL payee credited
+```
+
+### 9. Data model: per-night state and files on disk
+
+```mermaid
+erDiagram
+  NIGHT {
+    string sid
+    int next_seq
+    int cap
+    duration gap
+  }
+  HOLD {
+    string account
+    int amount
+    string credit_to
+    bool open
+  }
+  HISTORY_EVENT {
+    string ty
+    int ts
+    json raw
+  }
+  PENDING_EVENT {
+    json key
+    instant at
+  }
+  STORED_REPLY {
+    json key
+    int status
+    json body
+  }
+  RULE {
+    string id
+    int priority
+    bool enabled
+    string text
+  }
+  COMPILED_RULE {
+    json when
+    string decision
+    string reason
+    bool freeze
+    bool stop
+  }
+  JOURNAL_LINE {
+    json raw
+    int status
+    json body
+  }
+  RULE_CACHE_LINE {
+    string p
+    string text
+    json rule
+  }
+  NIGHT ||--o{ ACCOUNT_BALANCE : "bal"
+  NIGHT ||--o{ FROZEN_ACCOUNT : "frozen"
+  NIGHT ||--o{ HOLD : "holds by seq"
+  NIGHT ||--o{ HOURLY_HOLD_COUNT : "hold_used per hour"
+  NIGHT ||--o{ CONFIRMED_PAYEE : "confirmed"
+  NIGHT ||--o{ HISTORY_EVENT : "hist"
+  NIGHT ||--o{ PENDING_EVENT : "pending buffer"
+  NIGHT ||--o{ STORED_REPLY : "done by seq"
+  NIGHT ||--|| RULESET : "rules"
+  RULESET ||--o{ RULE : "contains"
+  RULE |o--o| COMPILED_RULE : "compiled from text"
+  STORED_REPLY ||--|| JOURNAL_LINE : "appended as"
+  COMPILED_RULE ||--o| RULE_CACHE_LINE : "persisted as"
+```
+
+### 10. Deployment
+
+```mermaid
+flowchart TB
+  subgraph DEV["Developer machine, Windows 11"]
+    SRC["Rust source, api/"]
+    ZB["build-linux.sh<br/>cargo zigbuild, static glibc 2.17 binary"]
+    ZIP["dist/api.zip"]
+    FRZ["freeze.sh<br/>.frozen file, CanNotDelete lock"]
+  end
+  subgraph AZURE["Azure App Service, B1 Linux, Always On, Indonesia Central"]
+    APP["api binary on port 8080"]
+    SET["App settings<br/>RULES_CACHE, NIGHTS_DIR, LLM keys"]
+    subgraph HOME["/home, persistent storage"]
+      RCF[("rules_cache.jsonl")]
+      J[("nights/*.jsonl")]
+    end
+  end
+  GR["Grader"]
+  LLMS["Groq and Gemini APIs"]
+  SRC --> ZB
+  ZB --> ZIP
+  ZIP -- "deploy-azure.sh, zip deploy" --> APP
+  SET -. "environment" .-> APP
+  APP -- "read and append" --> RCF
+  APP -- "read and append" --> J
+  GR -- "HTTPS /health, /decide" --> APP
+  APP -- "rule texts only" --> LLMS
+  FRZ -. "blocks redeploys after the deadline" .-> APP
+```
+
 ## 3. The rule compiler (Facts 18 + Rule engine 14 + Taka 12 marks depend on it)
 1. **Prompt** (`api/src/prompt.txt`): the full keyword table, with each feature's window, key and whether the current event counts; every phrasing convention of RL §1.7 (boundaries, `neq` vs `not`, empty lists, type-named values, enums in plain words, outcome words); the three official examples.
 2. **Ensemble:**

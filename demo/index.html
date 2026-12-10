@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Watch · Test Console</title>
+<style>
+  :root {
+    --bg: #0a0c11; --panel: #11141b; --panel2: #161a23; --line: #222836; --line2: #2d3446;
+    --text: #e7e9ef; --muted: #8a92a6; --faint: #5b6377;
+    --accent: #8b7cff; --accent2: #5cc8ff;
+    --ok: #3ddc97; --warn: #ffb547; --bad: #ff5c7a; --info: #5cc8ff;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --r: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
+  body::before { content: ""; position: fixed; inset: -20% -10% auto; height: 520px; z-index: -1; pointer-events: none;
+    background: radial-gradient(600px 260px at 20% 30%, #8b7cff22, transparent 70%), radial-gradient(500px 240px at 80% 10%, #5cc8ff18, transparent 70%); }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 14px 28px;
+    background: #0a0c11cc; backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: .2px; white-space: nowrap; }
+  .brand small { color: var(--muted); font-weight: 450; }
+  .logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 4px 18px #8b7cff55; }
+  .target { margin-left: auto; display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 6px 5px 14px; min-width: 0; }
+  .target input { background: none; border: 0; outline: none; width: 260px; font-family: var(--mono); font-size: 12.5px; min-width: 0; }
+  .target input::placeholder { color: var(--faint); }
+  .health { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); padding: 4px 10px;
+    background: var(--panel2); border-radius: 999px; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .dot.up { background: var(--ok); box-shadow: 0 0 0 0 #3ddc9788; animation: pulse 2s infinite; }
+  .dot.down { background: var(--bad); }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 7px #3ddc9700; } 100% { box-shadow: 0 0 0 0 #3ddc9700; } }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 28px 60px; }
+  .tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 20px; }
+  .tab { border: 0; background: none; padding: 7px 16px; border-radius: 8px; color: var(--muted); cursor: pointer; font-weight: 550; }
+  .tab:hover { color: var(--text); }
+  .tab[aria-selected="true"] { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
+  .tab kbd { margin-left: 6px; }
+  section[role="tabpanel"]:not(.on) { display: none; }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } .target input { width: 140px; } header { padding: 12px 16px; } main { padding: 18px 16px; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; display: flex; flex-direction: column; }
+  .card > .hd { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .card > .hd h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+  .card > .bd { padding: 16px; flex: 1; }
+  .card > .ft { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--panel2); }
+  .sp { flex: 1; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--line2); background: var(--panel2); padding: 5px 11px; border-radius: 999px; font-size: 12.5px; cursor: pointer; color: var(--muted); transition: .15s; }
+  .chip:hover { color: var(--text); border-color: var(--accent); background: #8b7cff14; }
+  .chip.primary { color: var(--text); border-color: #8b7cff66; }
+
+  textarea.code { width: 100%; min-height: 380px; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; font: 12.5px/1.6 var(--mono); color: #cfd5e4; outline: none; tab-size: 2; }
+  textarea.code:focus { border-color: #8b7cff88; box-shadow: 0 0 0 3px #8b7cff1f; }
+  textarea.prose { min-height: 150px; font-family: inherit; font-size: 14px; line-height: 1.6; }
+  .err-line { color: var(--bad); font-size: 12px; min-height: 18px; margin-top: 6px; font-family: var(--mono); }
+
+  .btn { border: 0; border-radius: 9px; padding: 8px 16px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+  .btn.go { background: linear-gradient(135deg, var(--accent), #6f86ff); color: #fff; box-shadow: 0 4px 14px #8b7cff40; }
+  .btn.go:hover { filter: brightness(1.1); }
+  .btn.go:disabled { opacity: .55; cursor: wait; }
+  .btn.ghost { background: none; border: 1px solid var(--line2); color: var(--muted); }
+  .btn.ghost:hover { color: var(--text); border-color: var(--faint); }
+  kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: #ffffff1c; color: inherit; opacity: .85; }
+  label.check { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; cursor: pointer; user-select: none; }
+  label.check input { accent-color: var(--accent); }
+
+  .empty { height: 100%; min-height: 300px; display: grid; place-items: center; text-align: center; color: var(--faint); }
+  .empty svg { opacity: .5; margin-bottom: 10px; }
+  .badge { font: 600 12px var(--mono); padding: 3px 9px; border-radius: 6px; }
+  .s2 { color: var(--ok); background: #3ddc971a; } .s4 { color: var(--warn); background: #ffb5471a; } .s5 { color: var(--bad); background: #ff5c7a1a; }
+  .ms { color: var(--muted); font: 12px var(--mono); }
+  .hero { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
+  .decision { font-size: 24px; font-weight: 750; letter-spacing: .5px; padding: 6px 16px; border-radius: 10px; border: 1px solid currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }
+  .d-APPROVE { color: var(--ok); } .d-DECLINE { color: var(--bad); } .d-HOLD { color: var(--warn); } .d-ACK { color: var(--info); } .d-ERR { color: var(--bad); }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 8px 12px; margin-bottom: 16px; font-size: 13px; align-items: start; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag { font: 12px var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line2); }
+  .none { color: var(--faint); font-size: 12px; }
+  pre.json { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow: auto; max-height: 420px;
+    font: 12.5px/1.6 var(--mono); color: #cfd5e4; white-space: pre-wrap; word-break: break-word; }
+  .k { color: #9cb4ff; } .s { color: #9ee6b8; } .n { color: #ffc48a; } .l { color: #e59bff; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 550; color: var(--faint); font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel2); }
+  td.mono, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .history { margin-top: 18px; }
+
+  .bar { height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .2s; }
+  .bar.pass > i { background: var(--ok); } .bar.fail > i { background: var(--bad); }
+  .nights { display: flex; flex-direction: column; }
+  .night { border-bottom: 1px solid var(--line); }
+  .night:last-child { border-bottom: 0; }
+  .night > .row { display: grid; grid-template-columns: 22px 1fr 160px 90px 80px 70px; gap: 14px; align-items: center; padding: 12px 16px; cursor: pointer; }
+  .night > .row:hover { background: var(--panel2); }
+  .night .name { font-weight: 550; } .night .name small { color: var(--faint); font-weight: 400; margin-left: 6px; }
+  .chev { color: var(--faint); transition: transform .15s; } .night.open .chev { transform: rotate(90deg); }
+  .pill { font-size: 11.5px; font-weight: 650; padding: 2px 9px; border-radius: 999px; text-align: center; letter-spacing: .3px; }
+  .p-idle { color: var(--faint); background: var(--panel2); } .p-run { color: var(--accent2); background: #5cc8ff1a; }
+  .p-pass { color: var(--ok); background: #3ddc971a; } .p-fail { color: var(--bad); background: #ff5c7a1a; }
+  .detail { display: none; padding: 0 16px 14px 52px; } .night.open .detail { display: block; }
+  .detail table { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .fails { color: var(--bad); font: 12px var(--mono); }
+  .why { color: var(--faint); font-size: 12px; }
+  .summary { display: flex; gap: 22px; align-items: baseline; }
+  .summary b { font-size: 22px; font-weight: 700; } .summary span { color: var(--muted); font-size: 12px; margin-left: 4px; }
+  .spin { width: 14px; height: 14px; border: 2px solid #ffffff55; border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translate(-50%, 20px); opacity: 0; background: var(--panel2); border: 1px solid var(--line2);
+    padding: 9px 16px; border-radius: 10px; font-size: 13px; transition: .2s; pointer-events: none; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  .inp { background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; padding: 5px 10px; font-size: 13px; outline: none; }
+  .inp:focus { border-color: #8b7cff88; box-shadow: 0 0 0 3px #8b7cff1f; }
+  select.inp { cursor: pointer; } select.inp option { background: var(--panel); }
+  .chip.danger:hover { border-color: var(--bad); background: #ff5c7a14; }
+  .glabel { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .4px; align-self: center; width: 52px; }
+  .row-inline { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .warns { color: var(--warn); font: 12px var(--mono); }
+  .groups { display: flex; flex-direction: column; gap: 10px; }
+  .group { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .group > .gh { display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: var(--panel2); font-size: 13px; }
+  .group pre.json { border: 0; border-radius: 0; max-height: 220px; }
+  .official { font-size: 10.5px; font-weight: 650; color: var(--accent); background: #8b7cff1f; padding: 1px 7px; border-radius: 999px; margin-left: 8px; vertical-align: 1px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="#fff"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></div>
+    Night Watch <small>test console</small>
+  </div>
+  <label class="target" title="API base URL. Empty = the proxy's TARGET (default http://127.0.0.1:8080)">
+    <span class="sr-only" hidden>API target</span>
+    <input id="target" placeholder="default target (127.0.0.1:8080)" spellcheck="false" aria-label="API target URL">
+    <span class="health" id="health" role="status"><span class="dot" id="dot"></span><span id="htext">checking…</span></span>
+  </label>
+</header>
+
+<main>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="decide" aria-selected="true">Decide <kbd>1</kbd></button>
+    <button class="tab" role="tab" data-tab="compile" aria-selected="false">Rule compiler <kbd>2</kbd></button>
+    <button class="tab" role="tab" data-tab="replay" aria-selected="false">Night replay <kbd>3</kbd></button>
+    <button class="tab" role="tab" data-tab="http" aria-selected="false">Raw HTTP <kbd>4</kbd></button>
+  </nav>
+
+  <!-- DECIDE -->
+  <section role="tabpanel" id="decide" class="on">
+    <div class="grid">
+      <div class="card">
+        <div class="hd"><h2>Request</h2><span class="sp"></span><span class="mono" style="color:var(--faint)">POST /decide</span></div>
+        <div class="bd">
+          <div class="chips">
+            <span class="glabel">Flow</span>
+            <button class="chip primary" data-preset="start">＋ New session</button>
+            <button class="chip" data-preset="t10k">Transfer ৳10,000</button>
+            <button class="chip" data-preset="t2k">Transfer ৳2,500</button>
+            <button class="chip" data-preset="big">Transfer ৳200,000</button>
+            <button class="chip" data-preset="resend">Resend last</button>
+            <select class="inp" id="evType" aria-label="Insert an event of any type"><option value="">Any event type…</option></select>
+          </div>
+          <div class="chips">
+            <span class="glabel">Errors</span>
+            <button class="chip danger" data-preset="ghost">Unknown session</button>
+            <button class="chip danger" data-preset="unkacct">Unknown account</button>
+            <button class="chip danger" data-preset="mismatch">Same seq, new payload</button>
+            <button class="chip danger" data-preset="unktype">Unknown type</button>
+            <button class="chip danger" data-preset="missing">Missing field</button>
+            <button class="chip danger" data-preset="wrongtype">Wrong type</button>
+            <button class="chip danger" data-preset="seq0">seq 0</button>
+            <button class="chip danger" data-preset="bad">Malformed JSON</button>
+          </div>
+          <textarea class="code" id="req" spellcheck="false" aria-label="Request JSON" style="min-height:340px"></textarea>
+          <div class="err-line" id="reqErr"></div>
+        </div>
+        <div class="ft">
+          <label class="check" title="After each send, bump seq (and move from SESSION_START to a transfer)"><input type="checkbox" id="autoseq" checked> Auto-advance seq</label>
+          <span class="sp"></span>
+          <button class="btn ghost" id="fmt">Format</button>
+          <input class="inp" id="burstN" type="number" min="2" max="50" value="5" aria-label="How many copies to send at once" style="width:58px">
+          <button class="btn ghost" id="burst" title="Send this exact request N times at once (in-flight duplicates, races)">Send ×5</button>
+          <button class="btn go" id="send">Send <kbd>Ctrl ↵</kbd></button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><h2>Response</h2><span class="sp"></span><span id="resMeta"></span></div>
+        <div class="bd" id="res">
+          <div class="empty"><div>
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            <div>Start a session, then send transfers.</div><div style="font-size:12px;margin-top:4px">Press <kbd>Ctrl ↵</kbd> to send.</div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card history">
+      <div class="hd"><h2>History</h2><span class="sp"></span><button class="btn ghost" id="clearHist" style="padding:4px 10px;font-size:12px">Clear</button></div>
+      <table>
+        <thead><tr><th>Time</th><th>Session</th><th>Seq</th><th>Type</th><th>Status</th><th>Result</th><th style="text-align:right">Latency</th></tr></thead>
+        <tbody id="hist"><tr><td colspan="7" class="none" style="text-align:center;padding:18px">No requests yet</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- COMPILE -->
+  <section role="tabpanel" id="compile">
+    <div class="grid">
+      <div class="card">
+        <div class="hd"><h2>Rule text</h2><span class="sp"></span><span class="mono" style="color:var(--faint)">POST /debug/compile</span></div>
+        <div class="bd">
+          <div class="chips" id="ruleChips"></div>
+          <textarea class="code prose" id="ruleText" spellcheck="false" aria-label="Rule text">If the amount is 10000 Taka or more, hold it for the analysts as a social engineering scam, and keep checking the rest.</textarea>
+        </div>
+        <div class="ft"><span class="sp"></span><button class="btn go" id="compileBtn">Compile <kbd>Ctrl ↵</kbd></button></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h2>Compiled rule</h2><span class="sp"></span><span id="compMeta"></span></div>
+        <div class="bd" id="compRes"><div class="empty"><div>Natural-language rule → structured condition.<br><span style="font-size:12px">Pick an example or write your own.</span></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REPLAY -->
+  <section role="tabpanel" id="replay">
+    <div class="card">
+      <div class="hd">
+        <div class="summary"><div><b id="sumPass">0</b><span>passed</span></div><div><b id="sumFail" style="color:var(--bad)">0</b><span>failed</span></div><div><b id="sumTotal">0</b><span>nights</span></div></div>
+        <span class="sp"></span>
+        <span class="why">Fresh session ids each run · graded like <span class="mono">tools/replay.py</span> · ⚠ = extra response fields</span>
+        <label class="check" title="Delay between concurrent out-of-order sends. 20 ms keeps a 30-event block inside a 1500 ms gap timeout; replay.py uses 50 ms, which makes night 12 overrun it.">ooo gap <input class="inp" id="stagger" type="number" min="0" max="500" value="20" style="width:62px"> ms</label>
+        <button class="btn go" id="runAll">Run all</button>
+      </div>
+      <div class="nights" id="nights"><div class="empty" style="min-height:160px">Loading nights…</div></div>
+    </div>
+  </section>
+
+  <!-- RAW HTTP -->
+  <section role="tabpanel" id="http">
+    <div class="grid">
+      <div class="card">
+        <div class="hd"><h2>Request</h2><span class="sp"></span><span class="why">routes, methods, content types, bodies</span></div>
+        <div class="bd">
+          <div class="chips" id="httpChips"></div>
+          <div class="row-inline">
+            <select class="inp" id="hMethod" aria-label="Method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select>
+            <input class="inp mono" id="hPath" value="/health" spellcheck="false" style="flex:1;min-width:140px" aria-label="Path">
+            <select class="inp" id="hCt" aria-label="Content type">
+              <option value="application/json">application/json</option><option value="text/plain">text/plain</option>
+              <option value="application/x-www-form-urlencoded">form-urlencoded</option><option value="none">(no content type)</option>
+            </select>
+          </div>
+          <textarea class="code" id="hBody" spellcheck="false" style="min-height:280px" placeholder="Body (optional)" aria-label="Request body"></textarea>
+        </div>
+        <div class="ft"><span class="sp"></span><button class="btn go" id="hSend">Send <kbd>Ctrl ↵</kbd></button></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h2>Response</h2><span class="sp"></span><span id="hMeta"></span></div>
+        <div class="bd" id="hRes"><div class="empty"><div>Every error must still be JSON.<br><span style="font-size:12px">Pick a probe on the left.</span></div></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script type="module">
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const hl = (v) => esc(typeof v === "string" ? v : JSON.stringify(v, null, 2)).replace(
+  /(&quot;(?:\\.|[^\\])*?&quot;)(\s*:)?|\b(true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/g,
+  (m, str, colon, lit) => str ? (colon ? `<span class="k">${str}</span>${colon}` : `<span class="s">${str}</span>`) : `<span class="${lit ? "l" : "n"}">${m}</span>`);
+const statusClass = (s) => (s >= 200 && s < 300 ? "s2" : s >= 400 && s < 500 ? "s4" : "s5");
+const fmtMs = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`);
+const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), 1800); };
+
+// ---------- transport (via the local proxy) ----------
+const targetEl = $("#target");
+targetEl.value = localStorage.getItem("nw.target") || "";
+const baseHeaders = () => ({ "content-type": "application/json", ...(targetEl.value.trim() ? { "x-target": targetEl.value.trim() } : {}) });
+async function api(path, body, { method, ct } = {}) {
+  const headers = baseHeaders();
+  if (ct !== undefined) headers["x-content-type"] = ct; // proxy sends exactly this ("none" = no header)
+  method ??= body === undefined ? "GET" : "POST";
+  const t = performance.now();
+  try {
+    const r = await fetch("/api" + path, { method, headers, body: ["GET", "HEAD"].includes(method) ? undefined : body });
+    const text = await r.text();
+    let parsed; try { parsed = JSON.parse(text); } catch { parsed = text; }
+    return { status: r.status, body: parsed, ms: performance.now() - t, ctype: r.headers.get("content-type") || "" };
+  } catch (e) {
+    return { status: 0, body: { error: "NETWORK", detail: "Is demo/serve.mjs running?" }, ms: performance.now() - t };
+  }
+}
+
+// ---------- health ----------
+async function health() {
+  const r = await api("/health");
+  const up = r.status === 200 && r.body?.status === "ok";
+  $("#dot").className = "dot " + (up ? "up" : "down");
+  $("#htext").textContent = up ? `online · ${fmtMs(r.ms)}` : r.body?.detail ? "unreachable" : `down · ${r.status}`;
+}
+targetEl.addEventListener("change", () => { localStorage.setItem("nw.target", targetEl.value.trim()); health(); toast(targetEl.value.trim() ? "Target set" : "Using default target"); });
+health(); setInterval(health, 5000);
+
+// ---------- tabs ----------
+function openTab(name) {
+  document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
+  document.querySelectorAll("[role=tabpanel]").forEach((p) => p.classList.toggle("on", p.id === name));
+  localStorage.setItem("nw.tab", name);
+}
+document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
+openTab(localStorage.getItem("nw.tab") || "decide");
+addEventListener("keydown", (e) => {
+  if (e.target.matches("input, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tab = { 1: "decide", 2: "compile", 3: "replay", 4: "http" }[e.key];
+  if (tab) openTab(tab);
+});
+
+// ---------- decide: presets ----------
+const at = (seq) => new Date(Date.UTC(2026, 11, 10, 22, 0) + seq * 5 * 60000).toISOString().slice(0, 19) + "+06:00";
+const S = { sid: null, last: null };
+const newSid = () => "S-DEMO-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+const startEvent = (sid) => ({
+  session_id: sid, seq: 1, received_at: at(0).replace(":00+", ":02+"), ts: at(0), type: "SESSION_START",
+  config: {
+    night_start: at(0), night_end: "2026-12-11T04:00:00+06:00", hold_capacity_per_hour: 5, gap_timeout_ms: 1500,
+    accounts: [{ account_id: "A-240", customer_id: "C-240", balance: 100000 }, { account_id: "A-241", customer_id: "C-241", balance: 5000 }],
+    rules: {
+      version: "R-1", default: { decision: "APPROVE", reason: "NONE" },
+      rules: [
+        { id: "R-FRAUD", priority: 5, enabled: true, text: "If the bank's analysts have confirmed the payee as a fraudster, decline it as mule activity, and don't check any further rules." },
+        { id: "R-HOLD", priority: 10, enabled: true, text: "If the amount is 10000 Taka or more, hold it for the analysts as a social engineering scam, and keep checking the rest." },
+      ],
+    },
+  },
+});
+// Event bodies follow api/src/validate.rs; customer/account match the demo SESSION_START.
+const CUST = { id: "C-240", segment: "SALARIED", age_band: "26-35", avg_monthly_out: 30000, home_geo: "Rajshahi", account_age_days: 1460, last_active_days: 1 };
+const ACC = { customer: CUST, account_id: "A-240" };
+const BODY = {
+  TRANSFER: (_, amount = 10000) => ({ ...ACC, amount, rail: "NPSB", device_id: "D-240", geo: "Rajshahi",
+    counterparty: { account_id: "X-500", bank: "Eastern Bank", name: "Payee X-500", first_seen: "2026-01-05" }, memo: "rent" }),
+  MFS_CASHOUT: () => ({ ...ACC, amount: 7500, agent_id: "AG-7", geo: "Rajshahi", memo: "cash" }),
+  CARD_TXN: () => ({ ...ACC, amount: 500, card_id: "CARD-240", entry_mode: "POS", merchant: { id: "M-1", category: "GROCERY", country: "BD" } }),
+  BILL_PAY: () => ({ ...ACC, amount: 1000, biller_category: "ELECTRICITY" }),
+  SALARY_CREDIT: () => ({ ...ACC, amount: 50000, source: "Acme Ltd" }),
+  REMITTANCE_IN: () => ({ ...ACC, amount: 25000, source_country: "AE" }),
+  LOGIN: () => ({ customer: CUST, device_id: "D-240", geo: "Rajshahi", success: true }),
+  SIM_SWAP: () => ({ customer: CUST }),
+  DEVICE_CHANGE: () => ({ customer: CUST, old_device_id: "D-240", new_device_id: "D-999" }),
+  PASSWORD_RESET: () => ({ customer: CUST, device_id: "D-999", method: "SMS_OTP" }),
+  BENEFICIARY_ADD: () => ({ customer: CUST, beneficiary: { account_id: "X-777", bank: "City Bank", name: "Payee X-777" } }),
+  ANALYST_VERDICT: (seq) => ({ ref_seq: Math.max(1, seq - 1), verdict: "FRAUD" }),
+  RULES_UPDATE: () => ({ rules: { version: "R-2", default: { decision: "APPROVE", reason: "NONE" }, rules: [
+    { id: "R-BIG", priority: 10, enabled: true, text: "If the amount is 50000 Taka or more, decline it as mule activity, and don't check any further rules." }] } }),
+  SESSION_END: () => ({}),
+};
+const sid = () => S.sid ?? (S.sid = newSid());
+const makeEvent = (type, seq, ...args) => ({ session_id: sid(), seq, received_at: at(seq).replace(":00+", ":02+"), ts: at(seq), type, ...BODY[type](seq, ...args) });
+const transferEvent = (s, seq, amount) => ({ ...makeEvent("TRANSFER", seq, amount), session_id: s });
+const req = $("#req");
+const setReq = (v) => { req.value = typeof v === "string" ? v : JSON.stringify(v, null, 2); $("#reqErr").textContent = ""; };
+function nextSeq() {
+  try { const v = JSON.parse(req.value); if (Number.isInteger(v.seq) && v.session_id === S.sid) return v.type === "SESSION_START" ? v.seq + 1 : v.seq; } catch {}
+  return 2;
+}
+const lastEvent = () => { try { return JSON.parse(S.last); } catch { return null; } };
+const without = (o, k) => { const c = { ...o }; delete c[k]; return c; };
+const presets = {
+  start: () => { S.sid = newSid(); return startEvent(S.sid); },
+  t10k: () => makeEvent("TRANSFER", nextSeq(), 10000),
+  t2k: () => makeEvent("TRANSFER", nextSeq(), 2500),
+  big: () => makeEvent("TRANSFER", nextSeq(), 200000),
+  resend: () => S.last ?? (toast("Nothing sent yet"), null),
+  ghost: () => ({ ...makeEvent("TRANSFER", 2, 1000), session_id: "S-NOBODY-" + Date.now().toString(36) }),
+  unkacct: () => ({ ...makeEvent("TRANSFER", nextSeq()), account_id: "A-NOPE" }),
+  mismatch: () => { const e = lastEvent(); return e && Number.isInteger(e.amount) ? { ...e, amount: e.amount + 1 } : (toast("Send a money event first"), null); },
+  unktype: () => ({ ...makeEvent("SIM_SWAP", nextSeq()), type: "TELEPORT" }),
+  missing: () => without(makeEvent("TRANSFER", nextSeq()), "amount"),
+  wrongtype: () => ({ ...makeEvent("TRANSFER", nextSeq()), amount: "10000" }),
+  seq0: () => makeEvent("TRANSFER", 0),
+  bad: () => '{"session_id": "S-1", "seq": 2, "type": "TRANSFER", ',
+};
+document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+  const v = presets[b.dataset.preset](); if (v != null) { setReq(v); req.focus(); }
+}));
+const evType = $("#evType");
+evType.innerHTML += ["SESSION_START", ...Object.keys(BODY)].map((t) => `<option>${t}</option>`).join("");
+evType.addEventListener("change", () => {
+  const t = evType.value; evType.value = "";
+  if (t) { setReq(t === "SESSION_START" ? presets.start() : makeEvent(t, nextSeq())); req.focus(); }
+});
+setReq(presets.start());
+
+$("#fmt").addEventListener("click", () => {
+  try { setReq(JSON.parse(req.value)); } catch (e) { $("#reqErr").textContent = "Not valid JSON: " + e.message; }
+});
+req.addEventListener("input", () => { $("#reqErr").textContent = ""; });
+req.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); send(); }
+  if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); req.setRangeText("  ", req.selectionStart, req.selectionEnd, "end"); }
+});
+
+// ---------- decide: send + render ----------
+const tags = (arr) => Array.isArray(arr) && arr.length ? arr.map((x) => `<span class="tag">${esc(typeof x === "string" ? x : JSON.stringify(x))}</span>`).join("") : `<span class="none">none</span>`;
+function renderResponse(r) {
+  const b = r.body ?? {};
+  const isErr = typeof b !== "object" || "error" in b;
+  const decision = isErr ? (b.error ?? "NON-JSON") : b.decision;
+  $("#resMeta").innerHTML = `<span class="badge ${statusClass(r.status)}">${r.status || "ERR"}</span> <span class="ms">${fmtMs(r.ms)}</span>`;
+  const facts = b.facts && typeof b.facts === "object" ? Object.entries(b.facts).map(([k, v]) => `<span class="tag">${esc(k)} = ${esc(JSON.stringify(v))}</span>`).join("") : "";
+  $("#res").innerHTML = `
+    <div class="hero"><span class="decision d-${isErr ? "ERR" : esc(decision)}">${esc(decision)}</span>
+      ${!isErr && b.balance_after !== undefined ? `<span class="ms">balance after <b style="color:var(--text);font-size:15px">৳${Number(b.balance_after).toLocaleString()}</b></span>` : ""}</div>
+    ${isErr ? "" : `<dl class="kv">
+      <dt>Reason codes</dt><dd>${tags(b.reason_codes)}</dd>
+      <dt>Matched rules</dt><dd>${tags(b.matched_rules)}</dd>
+      <dt>Actions</dt><dd>${tags(b.actions)}</dd>
+      ${facts ? `<dt>Facts</dt><dd>${facts}</dd>` : ""}</dl>`}
+    <pre class="json">${hl(r.body)}</pre>`;
+}
+
+const history = [];
+function renderHistory() {
+  $("#hist").innerHTML = history.length ? history.map((h, i) => {
+    const b = h.res.body ?? {};
+    const result = typeof b === "object" && b.decision ? `<span class="d-${esc(b.decision)}" style="font-weight:650">${esc(b.decision)}</span>` : `<span class="mono" style="color:var(--bad)">${esc(b.error ?? "—")}</span>`;
+    return `<tr class="click" data-i="${i}" title="Load this request and response">
+      <td class="mono" style="color:var(--muted)">${h.time}</td><td class="mono">${esc(h.sid ?? "—")}</td><td class="mono">${esc(h.seq ?? "—")}</td>
+      <td>${esc(h.type ?? "raw")}</td><td><span class="badge ${statusClass(h.res.status)}">${h.res.status || "ERR"}</span></td>
+      <td>${result}</td><td class="ms" style="text-align:right">${fmtMs(h.res.ms)}</td></tr>`;
+  }).join("") : `<tr><td colspan="7" class="none" style="text-align:center;padding:18px">No requests yet</td></tr>`;
+}
+$("#hist").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  const h = history[tr.dataset.i]; setReq(h.body); renderResponse(h.res);
+});
+$("#clearHist").addEventListener("click", () => { history.length = 0; renderHistory(); });
+
+async function send() {
+  const btn = $("#send");
+  if (btn.disabled) return;
+  const body = req.value;
+  let ev = null; try { ev = JSON.parse(body); } catch {}
+  btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Sending`;
+  const res = await api("/decide", body);
+  btn.disabled = false; btn.innerHTML = `Send <kbd>Ctrl ↵</kbd>`;
+  S.last = body;
+  renderResponse(res);
+  logHistory(ev, body, res);
+  advance(ev, res.status === 200);
+}
+function logHistory(ev, body, res) {
+  history.unshift({ time: new Date().toLocaleTimeString(), sid: ev?.session_id, seq: ev?.seq, type: ev?.type, body, res });
+  history.length = Math.min(history.length, 100);
+  renderHistory();
+}
+function advance(ev, ok) {
+  if (!$("#autoseq").checked || !ok || !ev || !Number.isInteger(ev.seq) || typeof ev.session_id !== "string") return;
+  S.sid = ev.session_id;
+  setReq(ev.type === "SESSION_START" ? transferEvent(S.sid, ev.seq + 1, 10000)
+    : { ...ev, seq: ev.seq + 1, ts: at(ev.seq + 1), received_at: at(ev.seq + 1).replace(":00+", ":02+") });
+}
+$("#send").addEventListener("click", send);
+
+// ---------- decide: burst (same request N times at once) ----------
+const burstN = () => Math.min(50, Math.max(2, parseInt($("#burstN").value) || 5));
+$("#burstN").addEventListener("input", () => { $("#burst").textContent = `Send ×${burstN()}`; });
+$("#burst").addEventListener("click", async () => {
+  const btn = $("#burst"); if (btn.disabled) return;
+  const n = burstN(), body = req.value;
+  let ev = null; try { ev = JSON.parse(body); } catch {}
+  btn.disabled = true; btn.innerHTML = `<span class="spin" style="border-top-color:var(--text)"></span> ×${n}`;
+  const t0 = performance.now();
+  // fired by the page server: the browser would cap this at 6 in flight
+  const results = await fetch(`/_burst?n=${n}`, { method: "POST", headers: baseHeaders(), body }).then((r) => r.json()).catch(() => null);
+  const total = performance.now() - t0;
+  btn.disabled = false; btn.textContent = `Send ×${n}`;
+  if (!Array.isArray(results)) return toast("Burst failed: is demo/serve.mjs running (and restarted)?");
+  S.last = body;
+  results.forEach((r) => logHistory(ev, body, r));
+  const groups = new Map();
+  for (const r of results) {
+    const k = r.status + " " + JSON.stringify(r.body);
+    groups.set(k, { r, count: (groups.get(k)?.count ?? 0) + 1 });
+  }
+  const same = groups.size === 1;
+  $("#resMeta").innerHTML = `<span class="ms">${n} requests · ${fmtMs(total)} total · slowest ${fmtMs(Math.max(...results.map((r) => r.ms)))}</span>`;
+  $("#res").innerHTML = `
+    <div class="hero"><span class="decision" style="color:${same ? "var(--ok)" : "var(--warn)"}">${same ? "✓ All identical" : `⚠ ${groups.size} different responses`}</span>
+      <span class="why">Duplicates of one event must all get the same reply.</span></div>
+    <div class="groups">${[...groups.values()].map(({ r, count }) => `
+      <div class="group"><div class="gh"><b>×${count}</b><span class="badge ${statusClass(r.status)}">${r.status || "ERR"}</span>
+        <span class="mono">${esc(r.body?.decision ?? r.body?.error ?? "")}</span></div><pre class="json">${hl(r.body)}</pre></div>`).join("")}</div>`;
+  advance(ev, results.some((r) => r.status === 200));
+});
+
+// ---------- compile ----------
+const examples = {
+  "Hold ≥ ৳10k": "If the amount is 10000 Taka or more, hold it for the analysts as a social engineering scam, and keep checking the rest.",
+  "Confirmed fraud": "If the bank's analysts have confirmed the payee as a fraudster, decline it as mule activity, and don't check any further rules.",
+  "SIM swap takeover": "If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, then decline it as an account takeover, freeze the account, and don't check any further rules.",
+};
+$("#ruleChips").innerHTML = Object.keys(examples).map((k) => `<button class="chip" data-ex="${esc(k)}">${esc(k)}</button>`).join("");
+$("#ruleChips").addEventListener("click", (e) => { const k = e.target.dataset?.ex; if (k) { $("#ruleText").value = examples[k]; $("#ruleText").focus(); } });
+async function compileRule() {
+  const btn = $("#compileBtn"); if (btn.disabled) return;
+  btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Compiling`;
+  const r = await api("/debug/compile", JSON.stringify({ text: $("#ruleText").value }));
+  btn.disabled = false; btn.innerHTML = `Compile <kbd>Ctrl ↵</kbd>`;
+  $("#compMeta").innerHTML = `<span class="badge ${statusClass(r.status)}">${r.status || "ERR"}</span> <span class="ms">${fmtMs(r.ms)}</span>`;
+  const t = r.body?.then;
+  $("#compRes").innerHTML = (t ? `<div class="hero"><span class="decision d-${esc(t.decision)}">${esc(t.decision)}</span>
+      <span class="tag">${esc(t.reason)}</span>${t.freeze ? `<span class="tag" style="color:var(--bad)">FREEZE</span>` : ""}
+      <span class="tag" style="color:${r.body.stop ? "var(--warn)" : "var(--muted)"}">${r.body.stop ? "STOP" : "CONTINUE"}</span></div>` : "")
+    + `<pre class="json">${hl(r.body)}</pre>`;
+}
+$("#compileBtn").addEventListener("click", compileRule);
+$("#ruleText").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); compileRule(); } });
+
+// ---------- replay ----------
+const nightState = new Map();
+async function loadNights() {
+  const files = await fetch("/_nights").then((r) => r.json()).catch(() => []);
+  $("#sumTotal").textContent = files.length;
+  $("#nights").innerHTML = files.length ? files.map((f) => `
+
+    <div class="night" data-file="${esc(f)}">
+      <div class="row">
+        <span class="chev">›</span>
+        <span class="name">${esc(f.replace(/^.*\//, "").replace(/\.json$/, "").replace(/_/g, " "))}${f.startsWith("problem_set/") ? `<span class="official">OFFICIAL</span>` : ""}<small class="cnt"></small></span>
+        <div class="bar"><i></i></div>
+        <span class="pill p-idle">IDLE</span>
+        <span class="ms tm" style="text-align:right">—</span>
+        <button class="btn ghost run" style="padding:4px 12px;font-size:12px">Run</button>
+      </div>
+      <div class="detail"><div class="none">Not run yet.</div></div>
+    </div>`).join("") : `<div class="empty" style="min-height:160px">No files in tests/nights</div>`;
+}
+$("#nights").addEventListener("click", (e) => {
+  const n = e.target.closest(".night"); if (!n) return;
+  if (e.target.closest(".run")) runOne(n); else if (e.target.closest(".row")) n.classList.toggle("open");
+});
+function summarize() {
+  const v = [...nightState.values()];
+  $("#sumPass").textContent = v.filter((x) => x === "pass").length;
+  $("#sumFail").textContent = v.filter((x) => x === "fail").length;
+}
+async function runOne(el) {
+  if (el.dataset.busy) return; el.dataset.busy = 1;
+  const f = el.dataset.file, pill = $(".pill", el), bar = $(".bar", el), fill = $(".bar > i", el);
+  pill.className = "pill p-run"; pill.textContent = "RUNNING"; bar.className = "bar"; fill.style.width = "0";
+  const t0 = performance.now();
+  try {
+    // the page server runs the night (no browser 6-connection cap) and streams NDJSON progress, then {rows}
+    const stagger = Math.max(0, parseInt($("#stagger").value) || 0);
+    const res = await fetch("/_replay", { method: "POST", headers: baseHeaders(), body: JSON.stringify({ file: f, stagger }) });
+    if (!res.ok) throw new Error(res.status === 404 ? "This page server is an old copy: stop it (Ctrl+C) and run node demo/serve.mjs again."
+      : `replay failed (HTTP ${res.status}): ${await res.text()}`);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "", rows = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
+        const msg = JSON.parse(buf.slice(0, i));
+        if (msg.rows) rows = msg.rows;
+        else if (msg.error) throw new Error(msg.detail || msg.error);
+        else { fill.style.width = (100 * msg.done / msg.total) + "%"; $(".cnt", el).textContent = `${msg.total} events`; }
+      }
+    }
+    if (!rows) throw new Error("replay ended early: restart demo/serve.mjs if it was started before this update");
+    const bad = rows.filter((x) => x.fails.length);
+    const warned = rows.filter((x) => x.warns.length).length;
+    const ok = !bad.length;
+    nightState.set(f, ok ? "pass" : "fail");
+    pill.className = "pill " + (ok ? "p-pass" : "p-fail"); pill.textContent = (ok ? "PASS" : `FAIL ${bad.length}`) + (warned ? " ⚠" : "");
+    pill.title = warned ? `${warned} response(s) have fields the expected body doesn't show` : "";
+    bar.className = "bar " + (ok ? "pass" : "fail");
+    $(".detail", el).innerHTML = `<table><thead><tr><th></th><th>Seq</th><th>Type</th><th>Expected</th><th>Got</th><th>Notes</th><th style="text-align:right">Latency</th></tr></thead><tbody>${
+      rows.map(({ d, r, fails, warns }) => {
+        const short = (st, b) => `<span class="badge ${statusClass(st)}">${st}</span> <span class="mono">${esc(b?.decision ?? b?.error ?? "")}</span>`;
+        return `<tr><td>${fails.length ? "<span style='color:var(--bad)'>✕</span>" : "<span style='color:var(--ok)'>✓</span>"}</td>
+          <td class="mono">${esc(d.event?.seq ?? "—")}</td><td>${esc(d.event?.type ?? "raw")}</td>
+          <td>${short(d.status, d.body)}</td><td>${short(r.status, r.body)}</td>
+          <td>${fails.length ? `<div class="fails">${fails.map(esc).join("<br>")}</div>` : ""}${warns.length ? `<div class="warns">⚠ ${warns.map(esc).join(", ")}</div>` : ""}${!fails.length && !warns.length ? `<span class="why">${esc(d.why ?? "")}</span>` : ""}</td>
+          <td class="ms" style="text-align:right">${fmtMs(r.ms)}</td></tr>`;
+      }).join("")}</tbody></table>`;
+    if (!ok) el.classList.add("open");
+  } catch (e) {
+    nightState.set(f, "fail"); pill.className = "pill p-fail"; pill.textContent = "ERROR";
+    $(".detail", el).innerHTML = `<div class="fails">${esc(e.message)}</div>`; el.classList.add("open");
+  }
+  $(".tm", el).textContent = fmtMs(performance.now() - t0);
+  delete el.dataset.busy; summarize();
+}
+$("#runAll").addEventListener("click", async (e) => {
+  const btn = e.currentTarget; if (btn.disabled) return;
+  btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Running`;
+  nightState.clear(); summarize();
+  for (const el of document.querySelectorAll(".night")) await runOne(el);
+  btn.disabled = false; btn.textContent = "Run all";
+  const fails = [...nightState.values()].filter((x) => x === "fail").length;
+  toast(fails ? `${fails} night${fails > 1 ? "s" : ""} failed` : "All nights passed ✓");
+});
+loadNights();
+
+// ---------- raw HTTP probes ----------
+const validStart = () => JSON.stringify(startEvent(newSid()), null, 2);
+const probes = {
+  "Health": ["GET", "/health"],
+  "Unknown route → 404": ["GET", "/nope"],
+  "GET /decide → 405": ["GET", "/decide"],
+  "POST /health → 405": ["POST", "/health", "application/json", "{}"],
+  "DELETE /decide → 405": ["DELETE", "/decide"],
+  "No content type": ["POST", "/decide", "none", validStart],
+  "text/plain body": ["POST", "/decide", "text/plain", validStart],
+  "Empty body": ["POST", "/decide", "application/json", ""],
+  "JSON array": ["POST", "/decide", "application/json", "[]"],
+  "JSON null": ["POST", "/decide", "application/json", "null"],
+  "Trailing comma": ["POST", "/decide", "application/json", '{"session_id": "S-1",}'],
+  "Compile: empty text": ["POST", "/debug/compile", "application/json", '{"text": ""}'],
+  "Compile: no text": ["POST", "/debug/compile", "application/json", "{}"],
+};
+$("#httpChips").innerHTML = Object.keys(probes).map((k) => `<button class="chip${/→|Empty|JSON|comma|No |text\/|no text|empty/.test(k) ? " danger" : ""}" data-probe="${esc(k)}">${esc(k)}</button>`).join("");
+$("#httpChips").addEventListener("click", (e) => {
+  const p = probes[e.target.dataset?.probe]; if (!p) return;
+  const [m, path, ct = "application/json", body = ""] = p;
+  $("#hMethod").value = m; $("#hPath").value = path; $("#hCt").value = ct;
+  $("#hBody").value = typeof body === "function" ? body() : body;
+  httpSend();
+});
+const REASON = { 200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 415: "Unsupported Media Type", 422: "Unprocessable Entity", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable" };
+async function httpSend() {
+  const btn = $("#hSend"); if (btn.disabled) return;
+  let path = $("#hPath").value.trim() || "/"; if (!path.startsWith("/")) path = "/" + path;
+  btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Sending`;
+  const r = await api(path, $("#hBody").value, { method: $("#hMethod").value, ct: $("#hCt").value });
+  btn.disabled = false; btn.innerHTML = `Send <kbd>Ctrl ↵</kbd>`;
+  const isJson = typeof r.body === "object" && r.body !== null;
+  $("#hMeta").innerHTML = `<span class="ms">${fmtMs(r.ms)}</span>`;
+  $("#hRes").innerHTML = `
+    <div class="hero"><span class="decision ${statusClass(r.status)}">${r.status || "ERR"} ${esc(REASON[r.status] ?? "")}</span>
+      <span class="tag">${esc(r.ctype || "no content-type")}</span>
+      ${isJson ? `<span class="tag" style="color:var(--ok)">JSON ✓</span>` : `<span class="tag" style="color:var(--bad)">⚠ body is not JSON</span>`}</div>
+    <pre class="json">${r.body === "" ? `<span class="none">(empty body)</span>` : hl(r.body)}</pre>`;
+}
+$("#hSend").addEventListener("click", httpSend);
+$("#hBody").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); httpSend(); } });
+$("#hPath").addEventListener("keydown", (e) => { if (e.key === "Enter") httpSend(); });
+</script>
+</body>
+</html>
