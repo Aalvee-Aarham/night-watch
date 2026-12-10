@@ -121,6 +121,12 @@ async fn decide(body: Bytes) -> Response {
 }
 
 async fn session_start(ev: Ev, key: Value) -> Response {
+    // After a process restart the night may exist only in its journal: a duplicate SESSION_START
+    // must get its stored ACK, not reset the night (balances, rules) and fork the journal.
+    let known = NIGHTS.lock().contains_key(&ev.session);
+    if !known {
+        restore(&ev.session).await;
+    }
     let (shared, fresh) = {
         let mut m = NIGHTS.lock();
         match m.get(&ev.session) {
@@ -233,17 +239,32 @@ fn journal_path(sid: &str) -> std::path::PathBuf {
 fn journal(sid: &str, raw: &Value, reply: &Reply) {
     use std::io::Write;
     let p = journal_path(sid);
-    if let Some(d) = p.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
-        let _ = writeln!(f, "{}", json!({"raw": raw, "status": reply.0, "body": reply.1}));
+    let line = json!({"raw": raw, "status": reply.0, "body": reply.1}).to_string();
+    let write = move || {
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+            let _ = writeln!(f, "{line}");
+        }
+    };
+    // Synchronous on purpose: the reply is journaled before it is sent.
+    off_runtime(write);
+}
+
+/// Run blocking file I/O without stalling other nights: /home on App Service is network storage and
+/// B1 has one tokio worker, so a slow write would otherwise pause every night.
+fn off_runtime<T>(f: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
+        _ => f(),
     }
 }
 
 /// Replay a journaled night (stored replies are reused verbatim; state is recomputed in seq order).
 async fn restore(sid: &str) -> Option<Shared> {
-    let text = std::fs::read_to_string(journal_path(sid)).ok()?;
+    let path = journal_path(sid);
+    let text = off_runtime(|| std::fs::read_to_string(path)).ok()?;
     let mut lines = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
     let first = lines.next()?;
     let ev = validate(first["raw"].clone()).ok()?;

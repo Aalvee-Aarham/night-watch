@@ -103,3 +103,16 @@ Every test above also passes against the live Azure URL (pass it with `--url` or
 ## 7. Known risks and decisions
 - **A1 (rule combining)**: when several rules match, the most severe decision wins (DECLINE > HOLD > APPROVE), and `reason_codes` lists the matched reasons in order, de-duplicated, with NONE dropped. The spec doesn't state this explicitly, and it's the only interpretation call that could move many checks. All interpretations are listed in `RULES.md`.
 - **Free LLM quotas during the 48-hour window:** Groq gives 8k tokens per minute per key, and only 6 of 37 Gemini keys can use 2.5-flash (we use 3.5-flash, which all keys can). The cache means each unique text costs about two calls in total. An Azure OpenAI lane (gpt-4.1-mini, 200K TPM quota available in japaneast) is wired in and only needs `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY` and `AZURE_OPENAI_DEPLOYMENT` set as app settings.
+
+## 8. AI tools used and credits (rulebook §3.1, §4.1)
+
+**AI coding assistant:** [Claude Code](https://claude.com/claude-code) with Claude Opus 5.5, used by every team member to write code, tests and docs. Commits it co-wrote carry a `Co-Authored-By: Claude` line. Every member reviewed and can explain the code (rulebook §4.1).
+
+**LLMs at runtime** (only to translate rule texts, never to decide; `api/src/llm.rs` `DEFAULT_LANES`), through their OpenAI-compatible APIs:
+- Groq: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`
+- Google Gemini: `gemini-3.5-flash`, `gemini-3.7-flash`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-flash-latest`
+- Azure OpenAI `gpt-4.1-mini`: optional lane, wired in but only used if configured
+
+**Open-source libraries (Rust, `api/Cargo.toml`):** axum, tokio, reqwest (rustls), tower-http, serde, serde_json, parking_lot, unicode-normalization, all under MIT and/or Apache-2.0.
+**Test and ops tools:** Python 3 standard library only (`tools/`, `tests/`, `scripts/fuzz.py`); cargo-zigbuild + Zig (Linux cross-compile); Azure CLI; GitHub CLI.
+**Data:** the problem set and Night 0 file from the organizers; every synthetic night and corpus line is written by us.
