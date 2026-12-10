@@ -1,0 +1,236 @@
+{
+ "night": "N07-insufficient-funds",
+ "path": "synthetic",
+ "waves": [],
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "S-NSF",
+    "seq": 1,
+    "received_at": "2026-12-10T22:00:02+06:00",
+    "ts": "2026-12-10T22:00:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 5,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {
+       "account_id": "A-220",
+       "customer_id": "C-220",
+       "balance": 10000
+      }
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {
+       "decision": "APPROVE",
+       "reason": "NONE"
+      },
+      "rules": [
+       {
+        "id": "R-ANY",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the amount is 1 Taka or more, hold it for the analysts as mule activity, and keep checking the rest."
+       }
+      ]
+     }
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  },
+  {
+   "event": {
+    "session_id": "S-NSF",
+    "seq": 2,
+    "received_at": "2026-12-10T22:05:02+06:00",
+    "ts": "2026-12-10T22:05:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-220",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-220",
+    "amount": 10001,
+    "rail": "NPSB",
+    "device_id": "D-220",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 10000
+   },
+   "why": "PS §10.2 step 3: before the rules, so matched_rules [] and no facts"
+  },
+  {
+   "event": {
+    "session_id": "S-NSF",
+    "seq": 3,
+    "received_at": "2026-12-10T22:10:02+06:00",
+    "ts": "2026-12-10T22:10:00+06:00",
+    "type": "MFS_CASHOUT",
+    "customer": {
+     "id": "C-220",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-220",
+    "amount": 15000,
+    "agent_id": "AG-7",
+    "geo": "Rajshahi",
+    "memo": "cash"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 10000
+   },
+   "why": "PS §10.2"
+  },
+  {
+   "event": {
+    "session_id": "S-NSF",
+    "seq": 4,
+    "received_at": "2026-12-10T22:15:02+06:00",
+    "ts": "2026-12-10T22:15:00+06:00",
+    "type": "TRANSFER",
+    "customer": {
+     "id": "C-220",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-220",
+    "amount": 10000,
+    "rail": "NPSB",
+    "device_id": "D-220",
+    "geo": "Rajshahi",
+    "counterparty": {
+     "account_id": "X-100",
+     "bank": "Eastern Bank",
+     "name": "Payee X-100",
+     "first_seen": "2026-01-05"
+    },
+    "memo": "rent"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": [
+     "MULE_ACTIVITY"
+    ],
+    "matched_rules": [
+     "R-ANY"
+    ],
+    "actions": [],
+    "balance_after": 0,
+    "facts": {}
+   },
+   "why": "amount equal to the balance is not 'lower than': reaches rules, HOLD reserves all of it"
+  },
+  {
+   "event": {
+    "session_id": "S-NSF",
+    "seq": 5,
+    "received_at": "2026-12-10T22:20:02+06:00",
+    "ts": "2026-12-10T22:20:00+06:00",
+    "type": "CARD_TXN",
+    "customer": {
+     "id": "C-220",
+     "segment": "SALARIED",
+     "age_band": "26-35",
+     "avg_monthly_out": 30000,
+     "home_geo": "Rajshahi",
+     "account_age_days": 1460,
+     "last_active_days": 1
+    },
+    "account_id": "A-220",
+    "amount": 1,
+    "card_id": "CARD-220",
+    "entry_mode": "POS",
+    "merchant": {
+     "id": "M-1",
+     "category": "GROCERY",
+     "country": "BD"
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": [
+     "INSUFFICIENT_FUNDS"
+    ],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 0
+   },
+   "why": "the hold lowered the available balance to 0 (PS §10.1)"
+  },
+  {
+   "event": {
+    "session_id": "S-NSF",
+    "seq": 6,
+    "received_at": "2026-12-10T22:25:02+06:00",
+    "ts": "2026-12-10T22:25:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "ACK",
+    "reason_codes": [
+     "NONE"
+    ],
+    "matched_rules": [],
+    "actions": []
+   },
+   "why": "PS §8.2"
+  }
+ ]
+}
