@@ -10,3 +10,5 @@ llm_cache.jsonl
 .frozen
 server.log
 rules_cache.jsonl
+probe*.out
+deploy.log

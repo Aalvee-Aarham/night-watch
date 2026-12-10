@@ -132,7 +132,7 @@ fn strings_in(v: &Value, out: &mut Vec<String>) {
         Value::Array(a) => a.iter().for_each(|x| strings_in(x, out)),
         Value::Object(o) => o
             .iter()
-            .filter(|(k, _)| k.as_str() == "value")
+            .filter(|(k, _)| k.as_str() != "fact" && k.as_str() != "op")
             .for_each(|(_, x)| strings_in(x, out)),
         _ => {}
     }

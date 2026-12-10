@@ -18,8 +18,8 @@ pub struct Lane {
 }
 
 const DEFAULT_LANES: &str = "groq|https://api.groq.com/openai/v1|GROQ_API_KEYS|openai/gpt-oss-120b|{\"reasoning_effort\":\"medium\"};\
-gemini|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-2.5-flash|{\"reasoning_effort\":\"low\"};\
-groq2|https://api.groq.com/openai/v1|GROQ_API_KEYS|llama-3.3-70b-versatile|{}";
+gemini|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.5-flash|{\"reasoning_effort\":\"low\"};\
+qwen|https://api.groq.com/openai/v1|GROQ_API_KEYS|qwen/qwen3.8-27b|{};\ngeminilite|https://generativelanguage.googleapis.com/v1beta/openai|GEMINI_API_KEYS|gemini-3.5-flash-lite|{\"reasoning_effort\":\"low\"}";
 
 fn http() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
@@ -122,7 +122,7 @@ impl Lane {
                     let st = r.status().as_u16();
                     let txt = r.text().await.unwrap_or_default();
                     eprintln!("llm {} key#{i} HTTP {st}: {}", self.name, txt.chars().take(200).collect::<String>());
-                    if st == 429 { 60 } else { 5 }
+                    match st { 429 => 60, 401 | 403 | 404 => 86_400, _ => 5 } // dead key/model: disable
                 }
                 Err(e) => {
                     eprintln!("llm {} key#{i} error: {e}", self.name);

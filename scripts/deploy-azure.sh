@@ -17,17 +17,21 @@ if [ -z "${LOCATION:-}" ]; then
   # Student subscriptions only allow ~5 regions; read them from policy, prefer close ones.
   allowed=$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value!=null].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null | tr -d '\r')
   # This subscription (checked 2026-12-10): uaenorth eastasia japaneast malaysiawest indonesiacentral
-  for r in malaysiawest indonesiacentral eastasia japaneast uaenorth centralindia southeastasia westeurope eastus; do
+  for r in indonesiacentral malaysiawest eastasia japaneast uaenorth centralindia southeastasia westeurope eastus; do
     [ -z "$allowed" ] || grep -qx "$r" <<<"$allowed" || continue
-    az group create -n $RG -l $r -o none 2>/dev/null || continue
+    az group show -n $RG -o none 2>/dev/null || az group create -n $RG -l $r -o none 2>/dev/null || continue
     az appservice plan create -g $RG -n $PLAN --is-linux --sku $SKU -l $r -o none 2>/dev/null && { LOCATION=$r; break; }
     echo "plan failed in $r (quota/policy), trying next"
   done
   [ -n "${LOCATION:-}" ] || { echo "No region accepted an App Service plan. Fallback: Container Apps (see .claude/skills/azure-deploy)"; exit 1; }
-  RT=$(az webapp list-runtimes --os-type linux -o tsv 2>/dev/null | tr -d '\r' | grep -E '^NODE:[0-9]+-lts$' | sort -V | tail -1)
-  az webapp create -g $RG -p $PLAN -n $APP --runtime "${RT:-NODE:22-lts}" -o none
+  RT=$(az webapp list-runtimes --os-type linux -o tsv 2>/dev/null | tr -d '\r' | grep -E '^NODE:[0-9]+-lts$' | sort -V | tail -1 || true)
+  az webapp create -g $RG -p $PLAN -n $APP --runtime "${RT:-NODE:24-lts}" -o none
   az webapp config appsettings set -g $RG -n $APP -o none --settings \
-    WEBSITES_PORT=8080 PORT=8080 SCM_DO_BUILD_DURING_DEPLOYMENT=false LLM_MODE=live
+    WEBSITES_PORT=8080 PORT=8080 SCM_DO_BUILD_DURING_DEPLOYMENT=false RULES_CACHE=/home/rules_cache.jsonl
+  # LLM keys from the local env file (never printed, never committed)
+  val() { grep "^$1=" env | head -1 | cut -d= -f2- | tr -d '"\r'; }
+  az webapp config appsettings set -g $RG -n $APP -o none --settings \
+    "GROQ_API_KEYS=$(val GROQ_API_KEYS)" "GEMINI_API_KEYS=$(val GEMINI_API_KEYS)"
   az webapp config set -g $RG -n $APP -o none --always-on true --http20-enabled true --ftps-state Disabled \
     --startup-file "chmod +x /home/site/wwwroot/api && cd /home/site/wwwroot && ./api"
   printf 'RG=%s\nPLAN=%s\nAPP=%s\nLOCATION=%s\n' $RG $PLAN $APP $LOCATION > .deploy
