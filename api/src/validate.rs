@@ -109,7 +109,20 @@ pub fn parse_date(s: &str) -> Option<i64> {
     }
     let (y, m, d) = (num(&s[0..4])?, num(&s[5..7])?, num(&s[8..10])?);
     let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let dim = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let dim = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
     if !(1..=12).contains(&m) || d < 1 || d > dim[(m - 1) as usize] {
         return None;
     }
@@ -158,7 +171,14 @@ fn customer(o: &Map<String, Value>) -> Result<(), Code> {
     enum_(
         c,
         "segment",
-        &["STUDENT", "SALARIED", "BUSINESS", "ELDERLY", "EXPAT_FAMILY", "GENERAL"],
+        &[
+            "STUDENT",
+            "SALARIED",
+            "BUSINESS",
+            "ELDERLY",
+            "EXPAT_FAMILY",
+            "GENERAL",
+        ],
     )?;
     enum_(c, "age_band", &["18-25", "26-35", "36-45", "46-59", "60+"])?;
     int(c, "account_age_days", 0)?;

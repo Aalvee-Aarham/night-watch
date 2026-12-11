@@ -151,7 +151,6 @@ const CARDK: &str = "card_id";
 const DEV: &str = "device_id";
 const CP: &str = "counterparty.account_id";
 
-
 fn spec(name: &str) -> Option<F> {
     use Agg::*;
     use Filt::*;
@@ -207,7 +206,14 @@ fn spec(name: &str) -> Option<F> {
             f(LOGIN, CUST, w(n), false, Success(false), Count)
         }
         "last_memo" => f(TR, ACC, None, false, No, Last("memo")),
-        "last_out_memo" => f(&["TRANSFER", "MFS_CASHOUT"], ACC, None, false, No, Last("memo")),
+        "last_out_memo" => f(
+            &["TRANSFER", "MFS_CASHOUT"],
+            ACC,
+            None,
+            false,
+            No,
+            Last("memo"),
+        ),
         "last_reset_method" => f(&["PASSWORD_RESET"], CUST, None, false, No, Last("method")),
         "mins_since_device_change" => f(&["DEVICE_CHANGE"], CUST, None, false, No, Since),
         "mins_since_fail" => f(LOGIN, CUST, None, false, Success(false), Since),
@@ -223,8 +229,8 @@ fn spec(name: &str) -> Option<F> {
             No,
             Last("new_device_id"),
         ),
-        "out_cnt_60m" | "out_count_10m" | "out_count_15m" | "out_count_20m"
-        | "out_count_25m" | "out_count_30m" => {
+        "out_cnt_60m" | "out_count_10m" | "out_count_15m" | "out_count_20m" | "out_count_25m"
+        | "out_count_30m" => {
             let n: i64 = name
                 .trim_end_matches('m')
                 .rsplit('_')
@@ -259,7 +265,10 @@ pub fn fact_numbers(name: &str) -> Option<Vec<i128>> {
     if name.starts_with("event.") || name.starts_with("unknown.") {
         return Some(vec![]);
     }
-    let mut nums: Vec<i128> = name.split(|c: char| !c.is_ascii_digit()).filter_map(|d| d.parse().ok()).collect();
+    let mut nums: Vec<i128> = name
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|d| d.parse().ok())
+        .collect();
     if let Some(f) = name.strip_prefix("f.") {
         match spec(f)?.filt {
             Filt::AmtGte(n) | Filt::AmtLte(n) => nums.push(n as i128),
@@ -268,8 +277,13 @@ pub fn fact_numbers(name: &str) -> Option<Vec<i128>> {
         return Some(nums);
     }
     const BUILTIN: [&str; 8] = [
-        "account.balance", "txn.hour", "txn.geo_is_home", "txn.amount_pct_of_monthly_avg",
-        "counterparty.is_new", "counterparty.first_seen_days", "counterparty.confirmed_fraud",
+        "account.balance",
+        "txn.hour",
+        "txn.geo_is_home",
+        "txn.amount_pct_of_monthly_avg",
+        "counterparty.is_new",
+        "counterparty.first_seen_days",
+        "counterparty.confirmed_fraud",
         "counterparty.mins_since_beneficiary_add",
     ];
     BUILTIN.contains(&name).then_some(nums)
@@ -290,8 +304,9 @@ fn feature(name: &str, c: &Ctx) -> Option<Value> {
     let s = spec(name)?; // not in the table => missing
     let key = path(&c.ev.raw, s.key)?; // current event has no key value => missing
     let t = c.ev.ts;
-    let qual =
-        |ty: &str, raw: &Value| s.types.contains(&ty) && path(raw, s.key) == Some(key) && filt_ok(s.filt, raw);
+    let qual = |ty: &str, raw: &Value| {
+        s.types.contains(&ty) && path(raw, s.key) == Some(key) && filt_ok(s.filt, raw)
+    };
     match s.agg {
         Agg::Last(field) => {
             let h = c.hist.iter().rev().find(|h| qual(&h.ty, &h.raw))?;
@@ -392,7 +407,9 @@ pub fn leaf(op: &str, fact: Option<&Value>, value: &Value) -> bool {
             }
         }
         "in" | "not_in" => {
-            let Some(arr) = value.as_array() else { return false };
+            let Some(arr) = value.as_array() else {
+                return false;
+            };
             let hit = arr.iter().any(|e| same(f, e));
             if op == "in" {
                 hit

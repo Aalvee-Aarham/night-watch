@@ -21,7 +21,16 @@ fn prompt_hash() -> String {
 }
 
 const OPS: [&str; 10] = [
-    "eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains_any", "is_missing",
+    "eq",
+    "neq",
+    "gt",
+    "gte",
+    "lt",
+    "lte",
+    "in",
+    "not_in",
+    "contains_any",
+    "is_missing",
 ];
 const DECISIONS: [&str; 3] = ["APPROVE", "HOLD", "DECLINE"];
 const REASONS: [&str; 6] = [
@@ -89,7 +98,10 @@ fn valid_cond(c: &Value, depth: usize) -> bool {
     if let Some(n) = o.get("not") {
         return o.len() == 1 && valid_cond(n, depth + 1);
     }
-    let (Some(_), Some(op)) = (o.get("fact").and_then(Value::as_str), o.get("op").and_then(Value::as_str)) else {
+    let (Some(_), Some(op)) = (
+        o.get("fact").and_then(Value::as_str),
+        o.get("op").and_then(Value::as_str),
+    ) else {
         return false;
     };
     // A wrong-shaped value never fails loudly in the engine, it is just always false: reject it here so
@@ -188,7 +200,11 @@ fn text_numbers(t: &str) -> Vec<i128> {
 
 /// Double-quoted literals in the text ("Cash", "GROCERY").
 fn text_quotes(t: &str) -> Vec<String> {
-    t.split('"').skip(1).step_by(2).map(str::to_string).collect()
+    t.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
 }
 
 /// Parse + check one LLM answer. Err = unusable (bad shape, hallucinated number or string).
@@ -199,13 +215,21 @@ fn check(text: &str, raw: &str) -> Result<(Compiled, Option<String>), String> {
     if !valid_cond(&when, 0) {
         return Err("\"when\" is not a valid condition (all / any / not / {fact, op, value} with a listed op)".into());
     }
-    let field = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_uppercase).unwrap_or_default();
+    let field = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .map(str::to_uppercase)
+            .unwrap_or_default()
+    };
     let (decision, reason) = (field("decision"), field("reason"));
     if !DECISIONS.contains(&decision.as_str()) || !REASONS.contains(&reason.as_str()) {
         return Err("decision or reason is not one of the allowed values".into());
     }
     let freeze = v.get("freeze").and_then(Value::as_bool).unwrap_or(false) && decision == "DECLINE";
-    let stop = v.get("stop").and_then(Value::as_bool).ok_or("missing boolean \"stop\"")?;
+    let stop = v
+        .get("stop")
+        .and_then(Value::as_bool)
+        .ok_or("missing boolean \"stop\"")?;
     let tn = text_numbers(text);
     let mut nums = vec![];
     numbers_in(&when, &mut nums);
@@ -216,11 +240,17 @@ fn check(text: &str, raw: &str) -> Result<(Compiled, Option<String>), String> {
     strings_in(&when, &mut strs);
     for q in text_quotes(text) {
         if !strs.contains(&q) {
-            return Err(format!("the quoted text \"{q}\" must be used exactly as a value"));
+            return Err(format!(
+                "the quoted text \"{q}\" must be used exactly as a value"
+            ));
         }
     }
     // ---- soft checks: the answer stays usable, but the model gets one repair attempt ----
-    let digits = |s: &str| -> Vec<i128> { s.split(|c: char| !c.is_ascii_digit()).filter_map(|d| d.parse().ok()).collect() };
+    let digits = |s: &str| -> Vec<i128> {
+        s.split(|c: char| !c.is_ascii_digit())
+            .filter_map(|d| d.parse().ok())
+            .collect()
+    };
     let mut soft = vec![];
     let mut names = vec![];
     crate::engine::fact_names(&when, &mut names);
@@ -230,8 +260,11 @@ fn check(text: &str, raw: &str) -> Result<(Compiled, Option<String>), String> {
         // means "no keyword has this": the desk rule is unknown.* (it reads as missing).
         let wrong = match crate::engine::fact_numbers(f) {
             None => Some(format!("fact \"{f}\" is not a keyword")),
-            Some(_) if f.starts_with("f.") => digits(f).into_iter().find(|d| !tn.contains(d))
-                .map(|d| format!("fact \"{f}\" has a {d}-unit window that the rule text never mentions")),
+            Some(_) if f.starts_with("f.") => {
+                digits(f).into_iter().find(|d| !tn.contains(d)).map(|d| {
+                    format!("fact \"{f}\" has a {d}-unit window that the rule text never mentions")
+                })
+            }
             Some(_) => None,
         };
         if let Some(e) = wrong {
@@ -259,7 +292,16 @@ fn check(text: &str, raw: &str) -> Result<(Compiled, Option<String>), String> {
         soft.join("; ")
             + ". Every number must be a value or the window of the exact keyword; if no keyword has that window, use \"unknown.<name>\""
     });
-    Ok((Compiled { when: canon(&when), decision, reason, freeze, stop }, soft))
+    Ok((
+        Compiled {
+            when: canon(&when),
+            decision,
+            reason,
+            freeze,
+            stop,
+        },
+        soft,
+    ))
 }
 
 fn rename_fact(v: &mut Value, from: &str, to: &str) {
@@ -268,7 +310,9 @@ fn rename_fact(v: &mut Value, from: &str, to: &str) {
             if o.get("fact").and_then(Value::as_str) == Some(from) {
                 o.insert("fact".into(), Value::String(to.into()));
             }
-            o.iter_mut().filter(|(k, _)| k.as_str() != "value").for_each(|(_, x)| rename_fact(x, from, to));
+            o.iter_mut()
+                .filter(|(k, _)| k.as_str() != "value")
+                .for_each(|(_, x)| rename_fact(x, from, to));
         }
         Value::Array(a) => a.iter_mut().for_each(|x| rename_fact(x, from, to)),
         _ => {}
@@ -286,10 +330,16 @@ async fn ask_lane(i: usize, text: &str, deadline: Instant) -> Option<(Compiled, 
     let t0 = Instant::now();
     let mut usable = None; // best soft-failed answer, already cleaned up deterministically
     for repair in [false, true] {
-        let Some(r) = lane.ask(SYSTEM, &user, deadline).await else { break };
+        let Some(r) = lane.ask(SYSTEM, &user, deadline).await else {
+            break;
+        };
         let e = match check(text, &r) {
             Ok((c, None)) => {
-                eprintln!("compile lane={} ok repair={repair} {}ms", lane.name, t0.elapsed().as_millis());
+                eprintln!(
+                    "compile lane={} ok repair={repair} {}ms",
+                    lane.name,
+                    t0.elapsed().as_millis()
+                );
                 return Some((c, true));
             }
             Ok((c, Some(e))) => {
@@ -317,11 +367,16 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(6500);
     let deadline = Instant::now() + Duration::from_millis(ms);
-    let mut order: Vec<usize> = (0..lanes().len()).filter(|&i| lanes()[i].available(deadline - Duration::from_millis(1500))).collect();
+    let mut order: Vec<usize> = (0..lanes().len())
+        .filter(|&i| lanes()[i].available(deadline - Duration::from_millis(1500)))
+        .collect();
     let mut votes: Vec<(usize, Compiled)> = vec![];
     // Paid primary lane alone first when it is free right now: a clean answer is accepted at once
     // (~2 s); the free lanes only vote when it fails or its answer was flagged.
-    if lanes().first().is_some_and(|l| l.name == "azure" && l.available(Instant::now())) {
+    if lanes()
+        .first()
+        .is_some_and(|l| l.name == "azure" && l.available(Instant::now()))
+    {
         order.retain(|&i| i != 0);
         match ask_lane(0, text, deadline).await {
             Some((c, true)) => return Some(c),
@@ -341,7 +396,10 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
             }
         };
         let (ra, rb) = tokio::join!(a, b);
-        for (i, r) in [(pair[0], ra), (pair.get(1).copied().unwrap_or(usize::MAX), rb)] {
+        for (i, r) in [
+            (pair[0], ra),
+            (pair.get(1).copied().unwrap_or(usize::MAX), rb),
+        ] {
             if let Some((c, _)) = r {
                 if votes.iter().any(|(_, v)| same(v, &c)) {
                     return Some(c);
@@ -360,7 +418,10 @@ async fn compile_uncached(text: &str) -> Option<Compiled> {
     // No lane answered (none configured, all rate limited, or all failed): the deterministic
     // parser (#4) still compiles the common shapes, so the rule runs instead of being skipped.
     let v = crate::fallback::parse(text);
-    eprintln!("compile: no lane answered, fallback parser {}", if v.is_some() { "ok" } else { "gave up" });
+    eprintln!(
+        "compile: no lane answered, fallback parser {}",
+        if v.is_some() { "ok" } else { "gave up" }
+    );
     v
 }
 
@@ -406,16 +467,32 @@ fn retarget(old_text: &str, new_text: &str, tree: &Value) -> Option<Value> {
     }
     let mut used_n = vec![false; on.len()];
     let mut used_q = vec![false; oq.len()];
-    fn walk(v: &Value, on: &[i128], nn: &[i128], oq: &[String], nq: &[String], un: &mut [bool], uq: &mut [bool], is_value: bool) -> Option<Value> {
+    fn walk(
+        v: &Value,
+        on: &[i128],
+        nn: &[i128],
+        oq: &[String],
+        nq: &[String],
+        un: &mut [bool],
+        uq: &mut [bool],
+        is_value: bool,
+    ) -> Option<Value> {
         Some(match v {
             Value::Object(o) => {
                 let mut m = serde_json::Map::new();
                 for (k, x) in o {
-                    m.insert(k.clone(), walk(x, on, nn, oq, nq, un, uq, is_value || k == "value")?);
+                    m.insert(
+                        k.clone(),
+                        walk(x, on, nn, oq, nq, un, uq, is_value || k == "value")?,
+                    );
                 }
                 Value::Object(m)
             }
-            Value::Array(a) => Value::Array(a.iter().map(|x| walk(x, on, nn, oq, nq, un, uq, is_value)).collect::<Option<_>>()?),
+            Value::Array(a) => Value::Array(
+                a.iter()
+                    .map(|x| walk(x, on, nn, oq, nq, un, uq, is_value))
+                    .collect::<Option<_>>()?,
+            ),
             Value::Number(_) if is_value => {
                 let x = v.as_i64().map(i128::from)?;
                 let pos: Vec<usize> = (0..on.len()).filter(|&i| on[i] == x).collect();
@@ -443,7 +520,9 @@ fn retarget(old_text: &str, new_text: &str, tree: &Value) -> Option<Value> {
     }
     let out = walk(tree, &on, &nn, &oq, &nq, &mut used_n, &mut used_q, false)?;
     // every slot that is not a value (window sizes, "60+" bands...) must be unchanged
-    if (0..on.len()).any(|i| !used_n[i] && on[i] != nn[i]) || (0..oq.len()).any(|i| !used_q[i] && oq[i] != nq[i]) {
+    if (0..on.len()).any(|i| !used_n[i] && on[i] != nn[i])
+        || (0..oq.len()).any(|i| !used_q[i] && oq[i] != nq[i])
+    {
         return None;
     }
     Some(out)
@@ -455,7 +534,10 @@ fn from_template(text: &str) -> Option<Compiled> {
     for (t, c) in done.iter() {
         if template_key(t) == key {
             if let Some(when) = retarget(t, text, &c.when) {
-                return Some(Compiled { when: canon(&when), ..c.clone() });
+                return Some(Compiled {
+                    when: canon(&when),
+                    ..c.clone()
+                });
             }
         }
     }
@@ -467,7 +549,11 @@ fn from_template(text: &str) -> Option<Compiled> {
 fn append_line(file: &str, line: &str) {
     static W: Mutex<()> = Mutex::new(());
     let _g = W.lock();
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+    {
         let _ = f.write_all(format!("{line}\n").as_bytes());
     }
 }
@@ -482,13 +568,21 @@ pub async fn compile_text(text: &str) -> Option<Compiled> {
         c.done.lock().insert(text.to_string(), r.clone());
         return Some(r);
     }
-    let flight = c.flights.lock().entry(text.to_string()).or_default().clone();
+    let flight = c
+        .flights
+        .lock()
+        .entry(text.to_string())
+        .or_default()
+        .clone();
     let r = flight
         .get_or_init(|| async {
             let r = compile_uncached(text).await;
             if let Some(rule) = &r {
                 c.done.lock().insert(text.to_string(), rule.clone());
-                append_line(&c.file, &json!({"p": prompt_hash(), "text": text, "rule": rule}).to_string());
+                append_line(
+                    &c.file,
+                    &json!({"p": prompt_hash(), "text": text, "rule": rule}).to_string(),
+                );
             }
             r
         })
@@ -577,14 +671,26 @@ mod tests {
         let text = std::fs::read_to_string(&p).unwrap_or_default();
         let _ = std::fs::remove_file(&p);
         assert_eq!(text.lines().count(), 800);
-        assert!(text.lines().all(|l| serde_json::from_str::<Value>(l).is_ok()));
+        assert!(text
+            .lines()
+            .all(|l| serde_json::from_str::<Value>(l).is_ok()));
     }
     #[test]
     fn checks() {
-        assert_eq!(text_numbers("at least 50000 Taka, -5 or 10 minutes"), vec![50000, -5, 10]);
-        assert_eq!(text_quotes(r#"memo has "Cash" or "bKash""#), vec!["Cash", "bKash"]);
-        let a = canon(&json!({"all":[{"all":[{"fact":"b","op":"eq","value":1}]},{"fact":"a","op":"eq","value":2}]}));
-        let b = canon(&json!({"all":[{"fact":"a","op":"eq","value":2},{"fact":"b","op":"eq","value":1}]}));
+        assert_eq!(
+            text_numbers("at least 50000 Taka, -5 or 10 minutes"),
+            vec![50000, -5, 10]
+        );
+        assert_eq!(
+            text_quotes(r#"memo has "Cash" or "bKash""#),
+            vec!["Cash", "bKash"]
+        );
+        let a = canon(
+            &json!({"all":[{"all":[{"fact":"b","op":"eq","value":1}]},{"fact":"a","op":"eq","value":2}]}),
+        );
+        let b = canon(
+            &json!({"all":[{"fact":"a","op":"eq","value":2},{"fact":"b","op":"eq","value":1}]}),
+        );
         assert_eq!(a, b);
         let t1 = r#"If the amount is 50000 Taka or more and 1 or more payments in the 10 minutes before, and memo has "gift", hold"#;
         let t2 = r#"If the amount is 70000 Taka or more and 2 or more payments in the 10 minutes before, and memo has "prize", hold"#;
@@ -592,8 +698,14 @@ mod tests {
         assert_eq!(template_key(t1), template_key(t2));
         let tree = json!({"all":[{"fact":"event.amount","op":"gte","value":50000},{"fact":"f.out_count_10m","op":"gte","value":1},{"fact":"event.memo","op":"contains_any","value":["gift"]}]});
         let got = retarget(t1, t2, &tree).unwrap();
-        assert_eq!(got, json!({"all":[{"fact":"event.amount","op":"gte","value":70000},{"fact":"f.out_count_10m","op":"gte","value":2},{"fact":"event.memo","op":"contains_any","value":["prize"]}]}));
-        assert!(retarget(t1, t3, &tree).is_none(), "window changed -> must not reuse");
+        assert_eq!(
+            got,
+            json!({"all":[{"fact":"event.amount","op":"gte","value":70000},{"fact":"f.out_count_10m","op":"gte","value":2},{"fact":"event.memo","op":"contains_any","value":["prize"]}]})
+        );
+        assert!(
+            retarget(t1, t3, &tree).is_none(),
+            "window changed -> must not reuse"
+        );
         let t4 = "If the amount is -5 or more";
         assert_eq!(template_key(t4), "If the amount is # or more");
     }
@@ -604,7 +716,11 @@ mod tests {
     fn checks_accept_corpus_answers() {
         let corpus = include_str!("../../tests/rules_corpus.jsonl");
         let mut bad = vec![];
-        for (i, line) in corpus.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
+        for (i, line) in corpus
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| !l.trim().is_empty())
+        {
             let v: Value = serde_json::from_str(line).unwrap();
             let e = &v["expected"];
             let answer = json!({"when": e["when"], "decision": e["then"]["decision"], "reason": e["then"]["reason"],
@@ -614,7 +730,12 @@ mod tests {
                 other => bad.push(format!("line {}: {other:?}", i + 1)),
             }
         }
-        assert!(bad.is_empty(), "{} corpus answers flagged or changed:\n{}", bad.len(), bad.join("\n"));
+        assert!(
+            bad.is_empty(),
+            "{} corpus answers flagged or changed:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
         // nearest-window guess: flagged, and the leaf becomes unknown.* (reads as missing)
         let t = "Hold it as card testing when the account made 1 or more outgoing payments in the 45 minutes before this one.";
         let near = json!({"when":{"fact":"f.out_cnt_60m","op":"gte","value":1},"decision":"HOLD","reason":"CARD_TESTING","freeze":false,"stop":false});
@@ -622,9 +743,17 @@ mod tests {
         assert!(e.unwrap().contains("60-unit window"));
         assert_eq!(c.when["fact"], "unknown.out_cnt_60m");
         let invented = json!({"when":{"fact":"f.out_cnt_45m","op":"gte","value":1},"decision":"HOLD","reason":"CARD_TESTING","freeze":false,"stop":false});
-        assert!(check(t, &invented.to_string()).unwrap().1.unwrap().contains("not a keyword"));
+        assert!(check(t, &invented.to_string())
+            .unwrap()
+            .1
+            .unwrap()
+            .contains("not a keyword"));
         let dropped = json!({"when":{"fact":"event.amount","op":"gte","value":1},"decision":"HOLD","reason":"CARD_TESTING","freeze":false,"stop":false});
-        assert!(check(t, &dropped.to_string()).unwrap().1.unwrap().contains("number 45"));
+        assert!(check(t, &dropped.to_string())
+            .unwrap()
+            .1
+            .unwrap()
+            .contains("number 45"));
     }
 
     #[test]
@@ -640,13 +769,27 @@ mod tests {
         for c in &bad {
             assert!(!valid_cond(c, 0), "accepted {c}");
         }
-        assert!(valid_cond(&json!({"fact":"unknown.risk_score","op":"gte","value":80}), 0));
-        assert!(valid_cond(&json!({"fact":"f.out_count_10m","op":"is_missing","value":null}), 0));
+        assert!(valid_cond(
+            &json!({"fact":"unknown.risk_score","op":"gte","value":80}),
+            0
+        ));
+        assert!(valid_cond(
+            &json!({"fact":"f.out_count_10m","op":"is_missing","value":null}),
+            0
+        ));
         // every known-good tree in the corpus and the hand-compiled cache must still pass
-        for l in include_str!("../../tests/rules_corpus.jsonl").lines().chain(include_str!("../../tests/compiled_rules.jsonl").lines()) {
-            let Ok(v) = serde_json::from_str::<Value>(l) else { continue };
+        for l in include_str!("../../tests/rules_corpus.jsonl")
+            .lines()
+            .chain(include_str!("../../tests/compiled_rules.jsonl").lines())
+        {
+            let Ok(v) = serde_json::from_str::<Value>(l) else {
+                continue;
+            };
             let when = v.get("rule").or(v.get("expected")).map(|r| &r["when"]);
-            assert!(when.is_some_and(|w| valid_cond(w, 0)), "rejected good tree: {l}");
+            assert!(
+                when.is_some_and(|w| valid_cond(w, 0)),
+                "rejected good tree: {l}"
+            );
         }
     }
 }

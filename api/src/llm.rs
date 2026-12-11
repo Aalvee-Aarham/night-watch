@@ -38,7 +38,12 @@ pub fn lanes() -> &'static Vec<Lane> {
                 let keys: Vec<String> = std::env::var(p[2])
                     .unwrap_or_default()
                     .split(',')
-                    .map(|k| k.trim_matches(|c: char| c == '"' || c == '[' || c == ']' || c == '\'' || c.is_whitespace()).to_string())
+                    .map(|k| {
+                        k.trim_matches(|c: char| {
+                            c == '"' || c == '[' || c == ']' || c == '\'' || c.is_whitespace()
+                        })
+                        .to_string()
+                    })
                     .filter(|k| !k.is_empty())
                     .collect();
                 if keys.is_empty() {
@@ -49,7 +54,10 @@ pub fn lanes() -> &'static Vec<Lane> {
                     url: format!("{}/chat/completions", p[1].trim_end_matches('/')),
                     keys,
                     model: p[3].into(),
-                    extra: p.get(4).and_then(|e| serde_json::from_str(e).ok()).unwrap_or(json!({})),
+                    extra: p
+                        .get(4)
+                        .and_then(|e| serde_json::from_str(e).ok())
+                        .unwrap_or(json!({})),
                     rr: AtomicUsize::new(0),
                     cool: Mutex::default(),
                 })
@@ -57,16 +65,23 @@ pub fn lanes() -> &'static Vec<Lane> {
             .collect();
         // Azure OpenAI (paid, 200K TPM) is the primary lane when configured; free lanes vote with it
         // and take over while it is rate limited. Small max_tokens: Azure counts it against TPM upfront.
-        if let (Ok(ep), Ok(key)) = (std::env::var("AZURE_OPENAI_ENDPOINT"), std::env::var("AZURE_OPENAI_KEY")) {
-            v.insert(0, Lane {
-                name: "azure".into(),
-                url: format!("{}/openai/v1/chat/completions", ep.trim_end_matches('/')),
-                keys: vec![key],
-                model: std::env::var("AZURE_OPENAI_DEPLOYMENT").unwrap_or_else(|_| "mini".into()),
-                extra: json!({"max_tokens": 1000}),
-                rr: AtomicUsize::new(0),
-                cool: Mutex::default(),
-            });
+        if let (Ok(ep), Ok(key)) = (
+            std::env::var("AZURE_OPENAI_ENDPOINT"),
+            std::env::var("AZURE_OPENAI_KEY"),
+        ) {
+            v.insert(
+                0,
+                Lane {
+                    name: "azure".into(),
+                    url: format!("{}/openai/v1/chat/completions", ep.trim_end_matches('/')),
+                    keys: vec![key],
+                    model: std::env::var("AZURE_OPENAI_DEPLOYMENT")
+                        .unwrap_or_else(|_| "mini".into()),
+                    extra: json!({"max_tokens": 1000}),
+                    rr: AtomicUsize::new(0),
+                    cool: Mutex::default(),
+                },
+            );
         }
         v
     })
@@ -125,7 +140,9 @@ impl Lane {
             let cool = match res {
                 Ok(r) if r.status().is_success() => {
                     if let Some(t) = r.json::<Value>().await.ok().and_then(|v| {
-                        v["choices"][0]["message"]["content"].as_str().map(str::to_owned)
+                        v["choices"][0]["message"]["content"]
+                            .as_str()
+                            .map(str::to_owned)
                     }) {
                         return Some(t);
                     }
@@ -139,15 +156,25 @@ impl Lane {
                         .and_then(|h| h.to_str().ok()?.trim().parse::<u64>().ok())
                         .map(|s| s.clamp(1, 60));
                     let txt = r.text().await.unwrap_or_default();
-                    eprintln!("llm {} key#{i} HTTP {st}: {}", self.name, txt.chars().take(200).collect::<String>());
-                    match st { 429 => retry.unwrap_or(60), 401 | 403 | 404 => 86_400, _ => 5 } // dead key/model: disable
+                    eprintln!(
+                        "llm {} key#{i} HTTP {st}: {}",
+                        self.name,
+                        txt.chars().take(200).collect::<String>()
+                    );
+                    match st {
+                        429 => retry.unwrap_or(60),
+                        401 | 403 | 404 => 86_400,
+                        _ => 5,
+                    } // dead key/model: disable
                 }
                 Err(e) => {
                     eprintln!("llm {} key#{i} error: {e}", self.name);
                     5
                 }
             };
-            self.cool.lock().insert(i, Instant::now() + Duration::from_secs(cool));
+            self.cool
+                .lock()
+                .insert(i, Instant::now() + Duration::from_secs(cool));
         }
         None
     }

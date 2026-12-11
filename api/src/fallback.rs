@@ -1459,7 +1459,14 @@ mod tests {
         // 0 wrong on the parser's own 93 lines; on the held-out issue-#2 corpus (321 lines total) it was
         // 212 answered / 15 wrong (93% precision). It only runs when no LLM lane answered (the
         // alternative is a skipped rule), so this is a ratchet: it must not get worse.
-        assert!(wrong.len() <= 15, "{} wrong answers (ratchet: 15)", wrong.len());
-        assert!(answered >= 212, "coverage dropped: {answered} answered (ratchet: 212)");
+        assert!(
+            wrong.len() <= 15,
+            "{} wrong answers (ratchet: 15)",
+            wrong.len()
+        );
+        assert!(
+            answered >= 212,
+            "coverage dropped: {answered} answered (ratchet: 212)"
+        );
     }
 }
