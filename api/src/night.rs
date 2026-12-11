@@ -26,7 +26,6 @@ pub struct Pending {
     pub ev: Ev,
     pub key: Value,
     pub tx: Vec<oneshot::Sender<Reply>>,
-    pub at: Instant,
 }
 
 pub struct Night {
@@ -46,6 +45,10 @@ pub struct Night {
     pub pending: BTreeMap<u64, Pending>,
     pub done: HashMap<u64, (Value, Reply)>,
     pub timer: Option<Instant>,
+    /// When the current gap opened (the last time next_seq advanced). The gap timeout measures
+    /// from here, not from the arrival of the oldest pending request: a request that arrived
+    /// early must not time out a seq that has not been sent yet.
+    pub gap_since: Instant,
 }
 
 impl Night {
@@ -80,6 +83,7 @@ impl Night {
             pending: BTreeMap::new(),
             done: HashMap::new(),
             timer: None,
+            gap_since: Instant::now(),
         }
     }
 
@@ -138,7 +142,10 @@ impl Night {
                    "balance_after": avail, "explanation": why})
         };
         if self.frozen.contains(&acct) {
-            return sys("ACCOUNT_FROZEN", format!("DECLINE: account {acct} is frozen."));
+            return sys(
+                "ACCOUNT_FROZEN",
+                format!("DECLINE: account {acct} is frozen."),
+            );
         }
         if avail < amt {
             return sys(
@@ -175,8 +182,12 @@ impl Night {
             self.frozen.insert(acct.clone());
             actions.push(json!({"type":"FREEZE","account_id": acct}));
         }
-        let internal = (ev.ty == "TRANSFER" && ev.s("rail") == "INTERNAL")
-            .then(|| ev.raw["counterparty"]["account_id"].as_str().unwrap_or("").to_string());
+        let internal = (ev.ty == "TRANSFER" && ev.s("rail") == "INTERNAL").then(|| {
+            ev.raw["counterparty"]["account_id"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        });
         match decision.as_str() {
             "APPROVE" => {
                 *self.bal.entry(acct.clone()).or_insert(0) -= amt;
@@ -211,7 +222,8 @@ impl Night {
             facts_txt.join(", ")
         );
         if rule_decision != decision {
-            explanation = format!("APPROVE: hold capacity for this hour used up. Rules said {explanation}");
+            explanation =
+                format!("APPROVE: hold capacity for this hour used up. Rules said {explanation}");
         }
         json!({"decision": decision, "reason_codes": reasons, "matched_rules": out.matched,
                "actions": actions, "balance_after": after, "facts": out.facts, "explanation": explanation})
@@ -272,46 +284,149 @@ mod tests {
     #[test]
     fn features_by_hand() {
         let facts = [
-            "f.failed_logins_45m", "f.failed_logins_20m", "f.failed_25m", "f.mins_since_fail", "f.mins_since_login",
-            "f.mins_since_reset", "f.last_reset_method", "f.mins_since_device_change", "f.new_device",
-            "f.mins_since_sim_swap", "counterparty.mins_since_beneficiary_add", "counterparty.is_new",
-            "counterparty.first_seen_days", "f.devices_60m", "f.dev_fail_30m", "f.dev_people_60m", "f.dev_big_60m",
-            "f.out_count_10m", "f.out_count_15m", "f.out_cnt_60m", "f.out_sum_30m", "f.out_sum_30m_inc",
-            "f.mins_since_out", "f.cashouts_10m", "f.cash_count_60m", "f.cash_max_45m", "f.agents_90m", "f.card_30m",
-            "f.card_max_120m", "f.last_memo", "f.last_out_memo", "f.cp_senders_30m", "f.payers_60m", "f.senders_15m",
-            "f.cust_amt_60m", "f.out_new_sum_90m", "f.tr_max_60m", "txn.hour", "txn.geo_is_home",
-            "txn.amount_pct_of_monthly_avg", "account.balance", "counterparty.confirmed_fraud", "f.bills_20m",
-            "f.small_card_10m", "f.card_max_30m", "f.card_cnt_5m", "unknown.risk", "f.failed_logins_50m",
+            "f.failed_logins_45m",
+            "f.failed_logins_20m",
+            "f.failed_25m",
+            "f.mins_since_fail",
+            "f.mins_since_login",
+            "f.mins_since_reset",
+            "f.last_reset_method",
+            "f.mins_since_device_change",
+            "f.new_device",
+            "f.mins_since_sim_swap",
+            "counterparty.mins_since_beneficiary_add",
+            "counterparty.is_new",
+            "counterparty.first_seen_days",
+            "f.devices_60m",
+            "f.dev_fail_30m",
+            "f.dev_people_60m",
+            "f.dev_big_60m",
+            "f.out_count_10m",
+            "f.out_count_15m",
+            "f.out_cnt_60m",
+            "f.out_sum_30m",
+            "f.out_sum_30m_inc",
+            "f.mins_since_out",
+            "f.cashouts_10m",
+            "f.cash_count_60m",
+            "f.cash_max_45m",
+            "f.agents_90m",
+            "f.card_30m",
+            "f.card_max_120m",
+            "f.last_memo",
+            "f.last_out_memo",
+            "f.cp_senders_30m",
+            "f.payers_60m",
+            "f.senders_15m",
+            "f.cust_amt_60m",
+            "f.out_new_sum_90m",
+            "f.tr_max_60m",
+            "txn.hour",
+            "txn.geo_is_home",
+            "txn.amount_pct_of_monthly_avg",
+            "account.balance",
+            "counterparty.confirmed_fraud",
+            "f.bills_20m",
+            "f.small_card_10m",
+            "f.card_max_30m",
+            "f.card_cnt_5m",
+            "unknown.risk",
+            "f.failed_logins_50m",
         ];
         let when = json!({"all": facts.iter().map(|f| json!({"fact": f, "op": "is_missing"})).collect::<Vec<_>>()});
-        let start = ev(1, "SESSION_START", 0, json!({"config": {"night_start": t(0), "night_end": t(59), "hold_capacity_per_hour": 5, "gap_timeout_ms": 1500,
+        let start = ev(
+            1,
+            "SESSION_START",
+            0,
+            json!({"config": {"night_start": t(0), "night_end": t(59), "hold_capacity_per_hour": 5, "gap_timeout_ms": 1500,
             "accounts": [{"account_id":"A-1","customer_id":"C-1","balance":100000},{"account_id":"A-2","customer_id":"C-2","balance":100000}],
-            "rules": {"version":"v","default":{"decision":"APPROVE","reason":"NONE"},"rules":[]}}}));
+            "rules": {"version":"v","default":{"decision":"APPROVE","reason":"NONE"},"rules":[]}}}),
+        );
         let mut n = Night::new(&start);
-        n.rules.rules.push(Rule { id: "R".into(), priority: 1, enabled: true, text: String::new(),
-            c: Some(Compiled { when, decision: "HOLD".into(), reason: "NONE".into(), freeze: false, stop: true }) });
+        n.rules.rules.push(Rule {
+            id: "R".into(),
+            priority: 1,
+            enabled: true,
+            text: String::new(),
+            c: Some(Compiled {
+                when,
+                decision: "HOLD".into(),
+                reason: "NONE".into(),
+                freeze: false,
+                stop: true,
+            }),
+        });
         n.started(start);
         let c1 = cust("C-1");
-        let login = |s, m, d: &str, ok: bool| ev(s, "LOGIN", m, json!({"customer": cust("C-1"), "device_id": d, "geo": "Dhaka", "success": ok}));
+        let login = |s, m, d: &str, ok: bool| {
+            ev(
+                s,
+                "LOGIN",
+                m,
+                json!({"customer": cust("C-1"), "device_id": d, "geo": "Dhaka", "success": ok}),
+            )
+        };
         n.process(login(2, 0, "D-1", false));
         n.process(login(3, 5, "D-2", false));
         n.process(login(4, 10, "D-1", true));
-        n.process(ev(5, "PASSWORD_RESET", 12, json!({"customer": c1, "device_id": "D-1", "method": "SMS_OTP"})));
-        n.process(ev(6, "DEVICE_CHANGE", 13, json!({"customer": c1, "old_device_id": "D-1", "new_device_id": "D-9"})));
+        n.process(ev(
+            5,
+            "PASSWORD_RESET",
+            12,
+            json!({"customer": c1, "device_id": "D-1", "method": "SMS_OTP"}),
+        ));
+        n.process(ev(
+            6,
+            "DEVICE_CHANGE",
+            13,
+            json!({"customer": c1, "old_device_id": "D-1", "new_device_id": "D-9"}),
+        ));
         n.process(ev(7, "SIM_SWAP", 14, json!({"customer": c1})));
-        n.process(ev(8, "BENEFICIARY_ADD", 15, json!({"customer": c1, "beneficiary": {"account_id": "X-5", "bank": "b", "name": "n"}})));
-        let card = |s, m, amt: i64| ev(s, "CARD_TXN", m, json!({"customer": cust("C-1"), "account_id": "A-1", "amount": amt, "card_id": "K-1",
-            "merchant": {"id": "M", "category": "GROCERY", "country": "BD"}, "entry_mode": "POS"}));
+        n.process(ev(
+            8,
+            "BENEFICIARY_ADD",
+            15,
+            json!({"customer": c1, "beneficiary": {"account_id": "X-5", "bank": "b", "name": "n"}}),
+        ));
+        let card = |s, m, amt: i64| {
+            ev(
+                s,
+                "CARD_TXN",
+                m,
+                json!({"customer": cust("C-1"), "account_id": "A-1", "amount": amt, "card_id": "K-1",
+            "merchant": {"id": "M", "category": "GROCERY", "country": "BD"}, "entry_mode": "POS"}),
+            )
+        };
         n.process(card(9, 16, 50));
         let (_, b10) = n.process(card(10, 18, 80));
         let f10 = &b10["facts"];
-        assert_eq!((f10["f.card_30m"].clone(), f10["f.card_max_120m"].clone(), f10["f.card_max_30m"].clone(), f10["f.small_card_10m"].clone(), f10["f.card_cnt_5m"].clone()),
-                   (json!(1), json!(80), json!(50), json!(1), json!(1)), "card features {f10}");
-        assert_eq!(f10["txn.geo_is_home"], Value::Null, "card payment has no geo");
+        assert_eq!(
+            (
+                f10["f.card_30m"].clone(),
+                f10["f.card_max_120m"].clone(),
+                f10["f.card_max_30m"].clone(),
+                f10["f.small_card_10m"].clone(),
+                f10["f.card_cnt_5m"].clone()
+            ),
+            (json!(1), json!(80), json!(50), json!(1), json!(1)),
+            "card features {f10}"
+        );
+        assert_eq!(
+            f10["txn.geo_is_home"],
+            Value::Null,
+            "card payment has no geo"
+        );
         assert_eq!(f10["counterparty.is_new"], Value::Null);
         n.process(ev(11, "MFS_CASHOUT", 20, json!({"customer": c1, "account_id": "A-1", "amount": 1000, "agent_id": "AG-1", "geo": "Dhaka", "memo": "cash"})));
-        let tr = |s, m, acct: &str, c: &str, amt: i64, memo: Value| ev(s, "TRANSFER", m, json!({"customer": cust(c), "account_id": acct, "amount": amt, "rail": "NPSB",
-            "device_id": "D-1", "geo": "Dhaka", "counterparty": {"account_id": "X-5", "bank": "b", "name": "n", "first_seen": null}, "memo": memo}));
+        let tr = |s, m, acct: &str, c: &str, amt: i64, memo: Value| {
+            ev(
+                s,
+                "TRANSFER",
+                m,
+                json!({"customer": cust(c), "account_id": acct, "amount": amt, "rail": "NPSB",
+            "device_id": "D-1", "geo": "Dhaka", "counterparty": {"account_id": "X-5", "bank": "b", "name": "n", "first_seen": null}, "memo": memo}),
+            )
+        };
         n.process(tr(12, 25, "A-2", "C-2", 12000, Value::Null));
         let (_, b) = n.process(tr(13, 30, "A-1", "C-1", 15000, json!("Gift")));
         let f = &b["facts"];
@@ -334,7 +449,10 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
-        assert_eq!(f.as_object().unwrap().len(), want.as_object().unwrap().len());
+        assert_eq!(
+            f.as_object().unwrap().len(),
+            want.as_object().unwrap().len()
+        );
         // HOLD reserved the amount
         assert_eq!(b["balance_after"], json!(98870 - 15000));
     }

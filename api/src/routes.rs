@@ -136,7 +136,6 @@ async fn decide(body: Bytes) -> Response {
                     ev,
                     key,
                     tx: vec![tx],
-                    at: Instant::now(),
                 },
             );
         }
@@ -195,10 +194,7 @@ async fn drain(n: &mut Night) {
                 n.rules = compiler::compile_ruleset(&ev.raw["rules"]).await;
                 // Requests that arrived during the compile were stuck on the lock, not missing:
                 // restart the gap clock so they aren't given up as STALE_SEQ.
-                let now = Instant::now();
-                for p in n.pending.values_mut() {
-                    p.at = now;
-                }
+                n.gap_since = Instant::now();
             }
             let raw = ev.raw.clone();
             let reply = n.process(ev);
@@ -208,23 +204,32 @@ async fn drain(n: &mut Night) {
                 let _ = t.send(reply.clone());
             }
             n.next_seq += 1;
+            n.gap_since = Instant::now();
             continue;
         }
-        let oldest = n.pending.values().map(|p| p.at).min();
-        match (oldest, n.pending.keys().next().copied()) {
-            // give up the gap, unless a request for this night is still queued on the lock
-            (Some(at), Some(first)) if at.elapsed() >= n.gap && !someone_waiting(&n.sid) => n.next_seq = first,
+        let first = n.pending.keys().next().copied();
+        // Give up the gap once it has been open longer than the timeout: the clock runs from the
+        // moment the gap opened, not from the arrival of the oldest pending request, so a request
+        // that came in early cannot time out a seq that has not been sent yet.
+        match first {
+            Some(first) if n.gap_since.elapsed() >= n.gap && !someone_waiting(&n.sid) => {
+                n.next_seq = first;
+                n.gap_since = Instant::now();
+                continue; // the newly reachable seqs are processed by the next round
+            }
             _ => break,
         }
     }
 }
 
 fn arm_timer(shared: &Shared, n: &mut Night) {
-    let Some(at) = n.pending.values().map(|p| p.at).min() else {
+    if n.pending.is_empty() {
         return;
-    };
-    // already overdue (a queued request held the gap open): re-check shortly instead of spinning
-    let due = (at + n.gap + Duration::from_millis(2)).max(Instant::now() + Duration::from_millis(20));
+    }
+    // The gap clock runs from when the gap opened; re-check shortly if it is already overdue
+    // (a queued request held the gap open) instead of spinning.
+    let due = (n.gap_since + n.gap + Duration::from_millis(2))
+        .max(Instant::now() + Duration::from_millis(20));
     if n.timer.is_some_and(|t| t <= due && t > Instant::now()) {
         return; // an earlier timer will re-arm
     }
@@ -258,7 +263,13 @@ fn journal_path(sid: &str) -> std::path::PathBuf {
     let dir = std::env::var("NIGHTS_DIR").unwrap_or_else(|_| "nights_journal".into());
     let safe: String = sid
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .take(80)
         .collect();
     let mut h: u64 = 0xcbf29ce484222325;
@@ -274,21 +285,25 @@ fn journal_path(sid: &str) -> std::path::PathBuf {
 /// ponytail: a crash within milliseconds of a reply can lose that last line; restarts are rare after the freeze.
 fn journal(sid: &str, raw: &Value, reply: &Reply) {
     type Line = (std::path::PathBuf, String);
-    static WRITER: LazyLock<Option<tokio::sync::mpsc::UnboundedSender<Line>>> = LazyLock::new(|| {
-        let rt = tokio::runtime::Handle::try_current().ok()?;
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Line>();
-        rt.spawn(async move {
-            while let Some(first) = rx.recv().await {
-                let mut batch = vec![first];
-                while let Ok(more) = rx.try_recv() {
-                    batch.push(more);
+    static WRITER: LazyLock<Option<tokio::sync::mpsc::UnboundedSender<Line>>> =
+        LazyLock::new(|| {
+            let rt = tokio::runtime::Handle::try_current().ok()?;
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Line>();
+            rt.spawn(async move {
+                while let Some(first) = rx.recv().await {
+                    let mut batch = vec![first];
+                    while let Ok(more) = rx.try_recv() {
+                        batch.push(more);
+                    }
+                    let _ = tokio::task::spawn_blocking(move || write_lines(batch)).await;
                 }
-                let _ = tokio::task::spawn_blocking(move || write_lines(batch)).await;
-            }
+            });
+            Some(tx)
         });
-        Some(tx)
-    });
-    let line = (journal_path(sid), json!({"raw": raw, "status": reply.0, "body": reply.1}).to_string());
+    let line = (
+        journal_path(sid),
+        json!({"raw": raw, "status": reply.0, "body": reply.1}).to_string(),
+    );
     match WRITER.as_ref() {
         Some(tx) => {
             if let Err(e) = tx.send(line) {
@@ -315,12 +330,20 @@ fn write_lines(batch: Vec<(std::path::PathBuf, String)>) {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&p)
+        {
             let _ = f.write_all(buf.as_bytes());
         }
         // test knob: emulate App Service's slow network /home locally (0 = off, the default)
-        static DELAY: LazyLock<u64> =
-            LazyLock::new(|| std::env::var("JOURNAL_DELAY_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(0));
+        static DELAY: LazyLock<u64> = LazyLock::new(|| {
+            std::env::var("JOURNAL_DELAY_MS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0)
+        });
         if *DELAY > 0 {
             std::thread::sleep(Duration::from_millis(*DELAY));
         }
@@ -340,7 +363,9 @@ fn off_runtime<T>(f: impl FnOnce() -> T) -> T {
 async fn restore(sid: &str) -> Option<Shared> {
     let path = journal_path(sid);
     let text = off_runtime(|| std::fs::read_to_string(path)).ok()?;
-    let mut lines = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
+    let mut lines = text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok());
     let first = lines.next()?;
     let ev = validate(first["raw"].clone()).ok()?;
     if ev.ty != "SESSION_START" || ev.session != sid {
@@ -348,11 +373,18 @@ async fn restore(sid: &str) -> Option<Shared> {
     }
     let mut n = Night::new(&ev);
     n.rules = compiler::compile_ruleset(&ev.raw["config"]["rules"]).await;
-    let reply = |v: &Value| -> Reply { (v["status"].as_u64().unwrap_or(200) as u16, v["body"].clone()) };
+    let reply = |v: &Value| -> Reply {
+        (
+            v["status"].as_u64().unwrap_or(200) as u16,
+            v["body"].clone(),
+        )
+    };
     n.done.insert(ev.seq, (payload_key(&ev.raw), reply(&first)));
     n.started(ev);
     for l in lines {
-        let Ok(ev) = validate(l["raw"].clone()) else { continue };
+        let Ok(ev) = validate(l["raw"].clone()) else {
+            continue;
+        };
         let seq = ev.seq;
         let key = payload_key(&ev.raw);
         if ev.ty == "RULES_UPDATE" {
@@ -364,5 +396,9 @@ async fn restore(sid: &str) -> Option<Shared> {
     }
     eprintln!("restored night {sid} up to seq {}", n.next_seq - 1);
     let mut m = NIGHTS.lock();
-    Some(m.entry(sid.to_string()).or_insert_with(|| Arc::new(Mutex::new(n))).clone())
+    Some(
+        m.entry(sid.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(n)))
+            .clone(),
+    )
 }

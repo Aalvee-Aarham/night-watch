@@ -7,6 +7,22 @@ sys.stdout.reconfigure(encoding="utf-8")
 GRADED = ["decision", "reason_codes", "matched_rules", "actions", "balance_after"]
 
 
+def post_raw(url, raw):
+    """Send a body verbatim (malformed-JSON / not-an-object cases)."""
+    data = raw.encode() if isinstance(raw, str) else raw
+    req = urllib.request.Request(url + "/decide", data=data, headers={"Content-Type": "application/json"})
+    t = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read()), time.time() - t
+    except urllib.error.HTTPError as e:
+        body = e.read()
+        try:
+            return e.code, json.loads(body), time.time() - t
+        except Exception:
+            return e.code, body.decode(errors="replace"), time.time() - t
+
+
 def post(url, ev):
     data = json.dumps(ev).encode()
     req = urllib.request.Request(url + "/decide", data=data, headers={"Content-Type": "application/json"})
@@ -52,14 +68,18 @@ def run(url, path, sid=None, part=None):
         dels = dels[a:b]
     blocks = {}
     for i, d in enumerate(dels):
-        d["event"]["session_id"] = sid
+        if d.get("raw") is not None:
+            continue  # raw bodies are posted verbatim, nothing to tag
+        # The night file's own session_id is meaningful (e.g. "S-GHOST" must stay unknown),
+        # so keep it and namespace it with this run's id to keep parallel replays apart.
+        d["event"]["session_id"] = f"{sid}:{d['event'].get('session_id', '')}"
         if d.get("wave") == "ooo":
             blocks.setdefault(d.get("block", 0), []).append(d)
-    orders = [w["order"] for w in night.get("waves", []) if w.get("kind") == "ooo"]
+    orders = [w.get("order") for w in night.get("waves", []) if w.get("kind") == "ooo"]
     fails, done_blocks, results = [], set(), {}
     for d in dels:
         if d.get("wave") != "ooo":
-            s, b, dt = post(url, d["event"])
+            s, b, dt = post_raw(url, d["raw"]) if d.get("raw") is not None else post(url, d["event"])
             results[id(d)] = (s, b, dt)
         else:
             blk = d.get("block", 0)
@@ -67,7 +87,7 @@ def run(url, path, sid=None, part=None):
                 continue
             done_blocks.add(blk)
             group = blocks[blk]
-            order = orders[blk] if blk < len(orders) else [g["event"]["seq"] for g in group]
+            order = (orders[blk] if blk < len(orders) and orders[blk] else [g["event"]["seq"] for g in group])
             by_seq = {}
             for g in group:
                 by_seq.setdefault(g["event"]["seq"], []).append(g)
@@ -80,10 +100,12 @@ def run(url, path, sid=None, part=None):
                 th.join()
     for d in dels:
         s, b, dt = results[id(d)]
+        ev = d.get("event") or {}
+        label = f"  seq {ev.get('seq', '?')} {ev.get('type', 'RAW')}"
         for p in diff(d["status"], d["body"], s, b):
-            fails.append(f"  seq {d['event']['seq']} {d['event']['type']}: {p}")
+            fails.append(f"{label}: {p}")
         if dt > 7.5:
-            fails.append(f"  seq {d['event']['seq']}: slow {dt:.1f}s")
+            fails.append(f"{label}: slow {dt:.1f}s")
     print(("PASS " if not fails else "FAIL ") + path + f" ({len(dels)} deliveries)")
     for f in fails:
         print(f)

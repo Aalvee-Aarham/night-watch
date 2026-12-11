@@ -258,3 +258,22 @@ In run 1, 3 requests took over 2 s (N05 seq 2, N09 seq 13, T-ledger seq 4, all a
 - **Checked against the spec:** a research note flagged RULES.md R15 (ACK instead of 422 on a compile failure) as a deviation. Rule Language §1.8 supports R15: the expected answer is always the ACK, and later events are graded against the correct rules.
 - **Unverified inference from the report:** a request that times out with a 503 stays queued and is applied later, while the spec says a timed-out event has no effect on money.
 - **Not done:** the 20 untested cases were not run, and live compile time was not measured. Both need LLM quota, and any fix they found could not ship before the freeze.
+
+## 12. Gap-clock fix under a 30-request rush + harness repairs (prompt: continue the build session after a stale local `main`)
+**When:** 11 Dec 2026, 00:40–01:05 BST (13:00 Dhaka). No LLM quota was used for the fix itself.
+
+**Why the session started oddly:** the local `main` was 9 commits behind `origin/main` and still carried the old `CLAUDE.md` layout (pointing at `SPEC.md`, `models.rs`, `tests/hurl/` — none of which exist) and the old generic skills. `git pull --ff-only` restored the rewritten skills, the real `scripts/check.sh`/`smoke.sh` and the corrected `CLAUDE.md`; nothing was lost, the work had already been merged upstream in `3f2fea3`.
+
+**The bug (`api/src/routes.rs`, `api/src/night.rs`):** the gap timeout was measured from the arrival of the **oldest pending request**, not from the moment the gap opened. In `12_concurrency_rush.json` (30 seqs delivered concurrently, shuffled) the first request to arrive is seq 22; 1.5 s later it aged past `gap_timeout_ms`, and `drain` jumped `next_seq` from 17 to 18 — skipping seq 17, which was still in flight. The grader saw `409 STALE_SEQ` where a `200` was expected.
+
+- **Fix:** `Night.gap_since` records when the current gap opened (reset whenever `next_seq` advances and after a `RULES_UPDATE` compile). `drain` and `arm_timer` now use it instead of the oldest pending arrival time, and the gap jump `continue`s the loop so the newly reachable seqs are processed in the same drain.
+- **Result:** `12_concurrency_rush.json` went from 5 failures in 6 runs to 8/8 passes; `04_gap_timeout.json` and every stress case still pass (the gap is still given up after the timeout — `tools/stress.py` "gap: seq3 answered after gap timeout" stays green).
+- **Not a prod change yet:** prod still runs the old binary; this needs a redeploy.
+
+**Harness repairs (`tools/replay.py`, no product code):**
+- `raw` deliveries (malformed JSON, valid JSON that is not an object) are now sent verbatim instead of crashing on `d["event"]`.
+- `waves[].order` is optional; without it the block's deliveries are used in file order (`11_isolation.json`).
+- The night file's own `session_id` is kept and namespaced with the run id instead of being overwritten — overwriting it made `S-GHOST` resolve to a live session, so `UNKNOWN_SESSION` was never exercised.
+- With those three fixes the whole suite is green: 15/15 night files, 10/10 stress cases, 10/10 unit tests, and `scripts/check.sh` ends in `OK`.
+
+**Not done:** the rule-compiler corpus is 212/321 answered with 15 wrong (the 93-rule golden set from the earlier session was 79/93, 0 wrong — the corpus grew to 321 rules and the new ones are not all covered). The Gemini lane was out of free-tier quota during the probe (HTTP 429), so the deterministic fallback carried the compile; that is the intended design but it was not a clean measurement.
